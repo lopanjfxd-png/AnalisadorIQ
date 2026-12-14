@@ -18,7 +18,8 @@ data class LearningSignal(
     val probabilityPercent: Int?,
     val samples: Int,
     val fibLevel: String,
-    val note: String
+    val note: String,
+    val patterns: String = "Nenhum padrão confirmado"
 )
 
 class LocalLearningEngine(context: Context, private val market: String, private val timeframe: String) {
@@ -31,9 +32,13 @@ class LocalLearningEngine(context: Context, private val market: String, private 
     private var correct = 0
     private var pendingFeatures: DoubleArray? = null
     private var pendingProbability = 0.5
+    private var pendingPatternNames = mutableListOf<String>()
+    private val patternStats = linkedMapOf<String, Pair<Int, Int>>() // name -> (correct,total)
     private val history = mutableListOf<PriceCandle>()
 
     init { load() }
+
+    @Synchronized fun hasHistory(): Boolean = history.isNotEmpty()
 
     @Synchronized
     fun onClosedCandle(candle: PriceCandle): LearningSignal {
@@ -50,8 +55,13 @@ class LocalLearningEngine(context: Context, private val market: String, private 
             val predictedUp = sigmoid(dot(weights, features))
             if ((predictedUp >= 0.5) == (actualUp >= 0.5)) correct++
             train(features, actualUp)
+            pendingPatternNames.forEach { name ->
+                val old = patternStats[name] ?: (0 to 0)
+                patternStats[name] = ((old.first + if ((predictedUp >= 0.5) == (actualUp >= 0.5)) 1 else 0) to (old.second + 1))
+            }
             samples++
             pendingFeatures = null
+            pendingPatternNames.clear()
         }
 
         history.add(candle)
@@ -62,24 +72,26 @@ class LocalLearningEngine(context: Context, private val market: String, private 
             return LearningSignal("AGUARDAR", null, samples, "—", "Coletando candles fechados: ${history.size}/35")
         }
 
+        val detectedPatterns = CandlestickPatternAnalyzer.detect(history)
         val featureSet = features(history)
         val pUp = sigmoid(dot(weights, featureSet))
         pendingFeatures = featureSet
         pendingProbability = pUp
+        pendingPatternNames = detectedPatterns.map { it.name }.toMutableList()
 
         // Do not present an unvalidated model as an 80% probability.
         if (samples < MIN_TRAINING_SAMPLES) {
-            return LearningSignal("AGUARDAR", null, samples, nearestFib(history), "Aprendizado inicial: ${samples}/$MIN_TRAINING_SAMPLES resultados")
+            return LearningSignal("AGUARDAR", null, samples, nearestFib(history), "Aprendizado inicial: ${samples}/$MIN_TRAINING_SAMPLES resultados", patternSummary(detectedPatterns))
         }
 
         val reliability = if (samples > 0) correct.toDouble() / samples else 0.0
         val confidence = max(pUp, 1.0 - pUp)
         if (confidence < 0.80 || reliability < 0.55) {
-            return LearningSignal("AGUARDAR", (confidence * 100).toInt(), samples, nearestFib(history), "Confiança ou desempenho histórico insuficiente")
+            return LearningSignal("AGUARDAR", (confidence * 100).toInt(), samples, nearestFib(history), "Confiança ou desempenho histórico insuficiente", patternSummary(detectedPatterns))
         }
         val direction = if (pUp >= 0.5) "CALL" else "PUT"
         val estimated = (confidence * 100).toInt()
-        return LearningSignal(direction, estimated, samples, nearestFib(history), "Estimativa do modelo; desempenho histórico ${(reliability * 100).toInt()}%")
+        return LearningSignal(direction, estimated, samples, nearestFib(history), "Estimativa do modelo; desempenho histórico ${(reliability * 100).toInt()}%", patternSummary(detectedPatterns))
     }
 
     private fun features(c: List<PriceCandle>): DoubleArray {
@@ -113,6 +125,15 @@ class LocalLearningEngine(context: Context, private val market: String, private 
             (nearestDistance / 3.0).coerceIn(0.0, 1.0),
             (volatility * 1000.0).coerceIn(0.0, 1.0)
         )
+    }
+
+    private fun patternSummary(patterns: List<CandlePattern>): String {
+        if (patterns.isEmpty()) return "Nenhum padrão reconhecido"
+        return patterns.take(3).joinToString(" • ") { p ->
+            val stats = patternStats[p.name]
+            val rate = if (stats != null && stats.second > 0) " (${stats.first}/${stats.second})" else ""
+            p.name + rate
+        }
     }
 
     private fun train(x: DoubleArray, y: Double) {
@@ -174,6 +195,22 @@ class LocalLearningEngine(context: Context, private val market: String, private 
                 history.add(PriceCandle(item.optDouble("o"), item.optDouble("h"), item.optDouble("l"), item.optDouble("c"), item.optLong("t")))
             }
             correct = json.optInt("correct")
+            val pending = json.optJSONArray("pendingFeatures")
+            if (pending != null && pending.length() == weights.size) {
+                pendingFeatures = DoubleArray(pending.length()) { pending.optDouble(it) }
+            }
+            pendingProbability = json.optDouble("pendingProbability", 0.5)
+            val pendingNames = json.optJSONArray("pendingPatterns")
+            if (pendingNames != null) for (i in 0 until pendingNames.length()) pendingPatternNames.add(pendingNames.optString(i))
+            val stats = json.optJSONObject("patternStats")
+            if (stats != null) {
+                val keys = stats.keys()
+                while (keys.hasNext()) {
+                    val name = keys.next()
+                    val item = stats.optJSONObject(name) ?: continue
+                    patternStats[name] = item.optInt("correct") to item.optInt("total")
+                }
+            }
             val array = json.optJSONArray("weights") ?: JSONArray()
             for (i in weights.indices) weights[i] = array.optDouble(i, 0.0)
         }
@@ -184,12 +221,22 @@ class LocalLearningEngine(context: Context, private val market: String, private 
         weights.forEach { array.put(it) }
         val savedHistory = JSONArray()
         history.forEach { savedHistory.put(JSONObject().put("o", it.open).put("h", it.high).put("l", it.low).put("c", it.close).put("t", it.timestamp)) }
+        val pending = JSONArray()
+        pendingFeatures?.forEach { pending.put(it) }
+        val pendingNames = JSONArray()
+        pendingPatternNames.forEach { pendingNames.put(it) }
+        val stats = JSONObject()
+        patternStats.forEach { (name, value) -> stats.put(name, JSONObject().put("correct", value.first).put("total", value.second)) }
         prefs.edit().putString(key, JSONObject()
             .put("lastTimestamp", lastTimestamp)
             .put("history", savedHistory)
             .put("samples", samples)
             .put("correct", correct)
-            .put("weights", array).toString()).apply()
+            .put("weights", array)
+            .put("pendingFeatures", pending)
+            .put("pendingProbability", pendingProbability)
+            .put("pendingPatterns", pendingNames)
+            .put("patternStats", stats).toString()).apply()
     }
 
     companion object {
