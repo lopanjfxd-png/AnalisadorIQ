@@ -32,6 +32,7 @@ import android.os.Handler
 import android.os.SystemClock
 import android.os.Looper
 import android.content.pm.ServiceInfo
+import androidx.core.content.FileProvider
 
 class FloatingMonitorService : Service() {
     private var projection: MediaProjection? = null
@@ -276,18 +277,26 @@ class FloatingMonitorService : Service() {
     }
 
     private fun shareSessionFile() {
-        val report = sessionRecorder.exportText()
-        if (report.isBlank()) {
-            statusView?.text = "AINDA NÃO HÁ REGISTROS\nToque em GRAVAR e mantenha a captura ativa."
+        sessionRecorder.stopSession()
+        recording = false
+        val file = sessionRecorder.exportFile()
+        if (file == null) {
+            statusView?.text = "AINDA NÃO HÁ REGISTROS\\nToque em GRAVAR e mantenha a captura ativa."
             return
         }
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/csv"
-            putExtra(Intent.EXTRA_SUBJECT, "Analisador IQ - relatório de sessão")
-            putExtra(Intent.EXTRA_TEXT, report)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/csv"
+                putExtra(Intent.EXTRA_SUBJECT, "Analisador IQ - relatório de sessão")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = android.content.ClipData.newUri(contentResolver, "Relatório Analisador IQ", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(Intent.createChooser(send, "Enviar arquivo CSV").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure {
+            statusView?.text = "ERRO AO PREPARAR ARQUIVO: ${it.message}"
         }
-        startActivity(Intent.createChooser(send, "Enviar análise").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun beginRegionSelection() {
