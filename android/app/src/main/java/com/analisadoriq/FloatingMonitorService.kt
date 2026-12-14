@@ -210,15 +210,14 @@ class FloatingMonitorService : Service() {
         val rowTwo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val marketButton = Button(this).apply {
             text = "OTC"
-            setOnClickListener { market = if (market == "OTC") "REAL" else "OTC"; text = market; refreshStatus() }
+            setOnClickListener { changeContext(newMarket = if (market == "OTC") "REAL" else "OTC"); text = market }
         }
         val tfButton = Button(this).apply {
             text = "M1"
             setOnClickListener {
                 val list = listOf("M1", "M5", "M10", "M15")
-                timeframe = list[(list.indexOf(timeframe) + 1) % list.size]
+                changeContext(newTimeframe = list[(list.indexOf(timeframe) + 1) % list.size])
                 text = timeframe
-                refreshStatus()
             }
         }
         val areaButton = Button(this).apply {
@@ -360,6 +359,26 @@ class FloatingMonitorService : Service() {
     private fun removeRegionSelector() {
         selectorView?.let { runCatching { windowManager?.removeView(it) } }
         selectorView = null
+    }
+
+    private fun changeContext(newMarket: String = market, newTimeframe: String = timeframe) {
+        if (newMarket == market && newTimeframe == timeframe) return
+        val previousMarket = market
+        val previousTimeframe = timeframe
+        market = newMarket
+        timeframe = newTimeframe
+
+        // Never carry frame stability or a learner instance across market/timeframe changes.
+        lastStableSignature = ""
+        stableFrameCount = 0
+        learnerKey = ""
+        learner = null
+        lastFedTimestamp = 0L
+
+        if (recording) {
+            sessionRecorder.logContextChange(previousMarket, previousTimeframe, market, timeframe)
+        }
+        refreshStatus()
     }
 
     private fun refreshStatus() {
