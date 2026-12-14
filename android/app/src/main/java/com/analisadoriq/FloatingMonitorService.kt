@@ -45,8 +45,8 @@ class FloatingMonitorService : Service() {
     private var windowManager: WindowManager? = null
     private var panel: View? = null
     private var params: LayoutParams? = null
-    private var expanded = false
-    private var compactMode = true
+    private var expanded = true
+    private var compactMode = false
     private var market = "OTC"
     private var timeframe = "M1"
     private var frameCount = 0
@@ -213,7 +213,7 @@ class FloatingMonitorService : Service() {
         val closeTop = Button(this).apply { text = "×"; textSize = 16f; minWidth = 0; minimumWidth = 0; minHeight = compactButtonHeight; minimumHeight = compactButtonHeight; setPadding(2, 0, 2, 0); setTextColor(Color.RED); contentDescription = "Fechar monitor"; setOnClickListener { stopSelf() } }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         header.addView(expandButton, LinearLayout.LayoutParams(headerButtonWidth, compactButtonHeight))
-        header.addView(closeTop, LinearLayout.LayoutParams(36, 32))
+        header.addView(closeTop, LinearLayout.LayoutParams(headerButtonWidth, compactButtonHeight))
         statusView = TextView(this).apply {
             text = "MONITOR PRONTO\nAutorize a captura para começar"
             setTextColor(Color.WHITE)
@@ -250,16 +250,16 @@ class FloatingMonitorService : Service() {
                 if (recording) sessionRecorder.startSession(market, timeframe) else sessionRecorder.stopSession()
             }
         }
-        val exportButton = Button(this).apply { text = "ENVIAR"; setOnClickListener { shareSessionFile() } }
+        val exportButton = Button(this).apply { text = "SALVAR CSV"; setOnClickListener { shareSessionFile() } }
         rowOne.addView(marketButton, LinearLayout.LayoutParams(0, compactButtonHeight, 1f))
-        rowOne.addView(tfButton, LinearLayout.LayoutParams(0, 34, 1f))
-        rowOne.addView(areaButton, LinearLayout.LayoutParams(0, 34, 1f))
-        rowTwo.addView(recordButton, LinearLayout.LayoutParams(0, 34, 1f))
-        rowTwo.addView(exportButton, LinearLayout.LayoutParams(0, 34, 1f))
+        rowOne.addView(tfButton, LinearLayout.LayoutParams(0, compactButtonHeight, 1f))
+        rowOne.addView(areaButton, LinearLayout.LayoutParams(0, compactButtonHeight, 1f))
+        rowTwo.addView(recordButton, LinearLayout.LayoutParams(0, compactButtonHeight, 1f))
+        rowTwo.addView(exportButton, LinearLayout.LayoutParams(0, compactButtonHeight, 1f))
         controls.addView(rowOne); controls.addView(rowTwo)
         root.addView(header); root.addView(statusView); root.addView(controls)
-        statusView?.visibility = View.GONE
-        controls.visibility = View.GONE
+        statusView?.visibility = View.VISIBLE
+        controls.visibility = View.VISIBLE
         listOf(marketButton, tfButton, areaButton, recordButton, exportButton).forEach { button ->
             button.textSize = 10f
             button.isAllCaps = false
@@ -269,6 +269,7 @@ class FloatingMonitorService : Service() {
             button.minimumHeight = compactButtonHeight
             button.setPadding(3, 0, 3, 0)
         }
+        expandButton.text = "−"
         expandButton.setOnClickListener {
             setCompactPanel(!compactMode)
             expandButton.text = if (compactMode) "＋" else "−"
