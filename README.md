@@ -1,46 +1,59 @@
 # Analisador IQ
 
-Aplicativo Android independente para análise técnica e comparação dos timeframes M1, M5, M10 e M15.
+Aplicativo Android para análise técnica informativa e comparação dos timeframes M1, M5, M10 e M15. Não executa operações na IQ Option; a decisão permanece com o usuário.
 
-## Objetivo
-Exibir indicadores e alertas informativos de CALL, PUT ou AGUARDAR. A decisão de operar permanece sempre com o usuário. O aplicativo não executa operações na IQ Option.
-
-## Estrutura
+## Arquitetura
 - `android/`: aplicativo Android nativo em Kotlin e Jetpack Compose.
-- `backend/`: API de análise em Python/FastAPI e proxy de dados OTCharts.
-- `.github/workflows/`: compilação Android e testes automatizados do backend.
+- `backend/`: API FastAPI que protege a chave OTCharts e fornece catálogo/candles ao app.
+- `render.yaml`: implantação do backend no Render.
+- `.github/workflows/`: testes Python e compilação do APK.
 
-## Fonte de dados OTCharts
-A integração usa o book `iq` da OTCharts, uma fonte independente e somente leitura; não é uma API oficial publicada pela IQ Option. Não exige login, senha ou sessão da corretora. A chave OTCharts deve existir somente como variável secreta no servidor: `OTCHARTS_API_KEY`.
+## Fonte de dados
+A integração usa OTCharts, fonte independente e somente leitura para dados IQ Option. Não é uma API oficial da IQ Option, não exige login/SSID da corretora e não envia ordens. A chave OTCharts fica exclusivamente no ambiente do servidor como `OTCHARTS_API_KEY`.
 
-O catálogo de instrumentos é obtido dinamicamente em `/v1/symbols?venue=iq`; não mantemos uma lista de símbolos presumida. Os candles usam `/v1/candles` com `venue=iq`, `symbol`, `tf` em segundos e `limit`. Os timeframes planejados são M1=60, M5=300, M10=600 e M15=900 segundos, sujeitos à confirmação de disponibilidade no book.
+O catálogo é dinâmico em `/v1/market/symbols`; candles são consultados em `/v1/market/candles` com `tf` em segundos: M1=60, M5=300, M10=600 e M15=900. O backend calcula EMA 12/26, RSI 14, MACD e ATR 14. A interface Android permite selecionar o ativo e o período, consultar os dados e visualizar os indicadores.
 
-**Cota:** a documentação principal da OTCharts informa que a chave gratuita tem 200 requisições no primeiro mês e não oferece streaming. Há páginas públicas auxiliares com números diferentes; por segurança, adotamos o limite mais restritivo até confirmação no painel da conta. Não fazer polling contínuo nem consultas repetidas. O endpoint de uso deve ser consultado antes de qualquer teste de candles.
+## Implantação atual
+Backend publicado no Render:
+- URL: https://analisador-iq-api.onrender.com
+- Health: https://analisador-iq-api.onrender.com/health
+- Serviço: `analisador-iq-api`
 
-## Executar o backend localmente
-```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt -r requirements-dev.txt
-export OTCHARTS_API_KEY="sua-chave"
-uvicorn app.main:app --host 0.0.0.0 --port 8000
-```
+Variáveis secretas no Render:
+- `OTCHARTS_API_KEY`: chave OTCharts, somente no servidor.
+- `APP_API_TOKEN`: token de acesso do aplicativo, gerado pelo Render.
+- `PYTHON_VERSION`: versão Python definida no Blueprint.
 
-## Testes
+O app solicita o `APP_API_TOKEN) ao usuário e armazena-o com EncryptedSharedPreferences. Não inserir nenhuma chave em código-fonte, GitHub ou APK. O token de aplicação é uma proteção básica para o MVP, não equivale a autenticação forte por usuário/dispositivo; antes de distribuição ampla, implementar identidade por dispositivo/usuário, limites de uso, cache e proteção contra abuso.
+
+## Configuração no Android
+1. No Render, abra o serviço `analisador-iq-api) e a seção Environment.
+2. Revele/copie somente o valor de `APP_API_TOKEN) no próprio aparelho; nunca envie esse valor em mensagens ou capturas.
+3. Abra o app e cole o token no campo "Token de acesso do servidor".
+4. Toque em "Salvar token", depois "Carregar" para buscar o catálogo e selecione um ativo.
+5. Escolha M1/M5/M10/M15 e toque em "Analisar ativo".
+
+A chave `OTCHARTS_API_KEY) nunca deve ser colocada no aplicativo.
+
+## Cota e uso responsável
+A documentação atual da OTCharts informa que o nível gratuito tem 200 requisições no primeiro mês e não oferece streaming; confirme a cota e o plano na sua conta antes de fazer consultas repetidas. Cada consulta REST consome cota. Evite atualizar candles em loop. O endpoint `/v1/market/usage` permite consultar o uso sem fazer uma consulta de candles.
+
+## Testes e build
+Backend:
 ```bash
 cd backend
 pip install -r requirements.txt -r requirements-dev.txt
 PYTHONPATH=. pytest -q
 ```
-O workflow `Backend Tests` executa esses testes automaticamente em alterações no backend.
 
-## Estado real do projeto
-- O APK anterior é somente uma interface-base; ainda não está integrado à fonte de mercado.
-- O backend contém proxy para catálogo e candles, além de EMA, RSI, MACD e ATR.
-- O backend ainda não foi implantado em servidor nem testado com uma chave OTCharts real.
-- O app Android ainda precisa consumir a API e apresentar os dados de forma integrada.
-- Ainda não há estratégia CALL/PUT validada. Nenhuma taxa de acerto deve ser anunciada antes de backtest sem look-ahead bias, validação walk-forward e paper trading.
+Android: o workflow `Android Debug APK` compila com JDK 17 e Gradle 8.9 quando há alterações em `android/**). Baixe o artefato `AnalisadorIQ-debug` na execução concluída do GitHub Actions.
+
+## Limitações conhecidas
+- A consulta inicial ao catálogo e candles precisa ser validada com a chave e as permissões reais da conta OTCharts.
+- O serviço Render gratuito pode suspender após inatividade; a primeira chamada pode demorar.
+- Os indicadores exibidos ainda não formam um sinal CALL/PUT validado.
+- Não divulgar taxa de acerto ou probabilidade sem backtest sem look-ahead bias, validação walk-forward e paper trading.
+- OTC são cotações próprias do broker, não cotações do mercado interbancário.
 
 ## Segurança
-Nunca inserir chaves no app Android, no repositório, em logs ou capturas de tela. Antes de publicar um servidor acessível pela internet, implementar autenticação do aplicativo, limites de uso e proteção contra abuso; não publicar o proxy aberto. Não usar senha, cookies ou SSID da IQ Option.
+Nunca compartilhar `OTCHARTS_API_KEY) ou `APP_API_TOKEN). Não inserir segredos em logs, prints, código, repositório ou APK. Não usar senha, cookies ou SSID da IQ Option.
