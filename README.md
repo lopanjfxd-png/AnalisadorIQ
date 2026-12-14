@@ -8,25 +8,39 @@ Exibir indicadores e alertas informativos de CALL, PUT ou AGUARDAR. A decisão d
 ## Estrutura
 - `android/`: aplicativo Android nativo em Kotlin e Jetpack Compose.
 - `backend/`: API de análise em Python/FastAPI e proxy de dados OTCharts.
-- `.github/workflows/`: compilação automática do APK.
+- `.github/workflows/`: compilação Android e testes automatizados do backend.
 
-## OTCharts
-O backend consulta a API OTCharts no book `iq`, usando `/v1/symbols`, `/v1/candles` e `/v1/usage`. A chave deve ser definida somente no ambiente do servidor pela variável `OTCHARTS_API_KEY`. Nunca inserir a chave no app Android ou no GitHub.
+## Fonte de dados OTCharts
+A integração usa o book `iq` da OTCharts, uma fonte independente e somente leitura; não é uma API oficial publicada pela IQ Option. Não exige login, senha ou sessão da corretora. A chave OTCharts deve existir somente como variável secreta no servidor: `OTCHARTS_API_KEY`.
 
-Timeframes aceitos: M1=60, M5=300, M10=600 e M15=900 segundos. O plano gratuito não oferece streaming e tem limite de requisições no primeiro mês; por isso, o app não deve fazer polling automático contínuo.
+O catálogo de instrumentos é obtido dinamicamente em `/v1/symbols?venue=iq`; não mantemos uma lista de símbolos presumida. Os candles usam `/v1/candles` com `venue=iq`, `symbol`, `tf` em segundos e `limit`. Os timeframes planejados são M1=60, M5=300, M10=600 e M15=900 segundos, sujeitos à confirmação de disponibilidade no book.
+
+**Cota:** a documentação principal da OTCharts informa que a chave gratuita tem 200 requisições no primeiro mês e não oferece streaming. Há páginas públicas auxiliares com números diferentes; por segurança, adotamos o limite mais restritivo até confirmação no painel da conta. Não fazer polling contínuo nem consultas repetidas. O endpoint de uso deve ser consultado antes de qualquer teste de candles.
 
 ## Executar o backend localmente
 ```bash
 cd backend
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 export OTCHARTS_API_KEY="sua-chave"
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-## Estado
-O APK inicial compila, mas ainda é uma interface-base. O backend proxy foi adicionado, mas precisa de implantação em servidor e teste com uma chave válida antes de ser considerado conectado. A interface Android ainda precisa ser ligada ao backend.
+## Testes
+```bash
+cd backend
+pip install -r requirements.txt -r requirements-dev.txt
+PYTHONPATH=. pytest -q
+```
+O workflow `Backend Tests` executa esses testes automaticamente em alterações no backend.
 
-## Segurança e validação
-Nunca coloque chaves de API no código, no repositório ou em capturas de tela. Sinais e estatísticas não são garantias de resultado. Antes de exibir métricas de desempenho, implementar backtest sem vazamento de dados e validação fora da amostra.
+## Estado real do projeto
+- O APK anterior é somente uma interface-base; ainda não está integrado à fonte de mercado.
+- O backend contém proxy para catálogo e candles, além de EMA, RSI, MACD e ATR.
+- O backend ainda não foi implantado em servidor nem testado com uma chave OTCharts real.
+- O app Android ainda precisa consumir a API e apresentar os dados de forma integrada.
+- Ainda não há estratégia CALL/PUT validada. Nenhuma taxa de acerto deve ser anunciada antes de backtest sem look-ahead bias, validação walk-forward e paper trading.
+
+## Segurança
+Nunca inserir chaves no app Android, no repositório, em logs ou capturas de tela. Antes de publicar um servidor acessível pela internet, implementar autenticação do aplicativo, limites de uso e proteção contra abuso; não publicar o proxy aberto. Não usar senha, cookies ou SSID da IQ Option.
