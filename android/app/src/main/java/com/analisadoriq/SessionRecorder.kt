@@ -6,11 +6,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Local-only CSV session log. The user explicitly starts and shares each session. */
+/** Local CSV log. Only unique, closed candles are recorded. */
 class SessionRecorder(context: Context) {
-    private val file = File(context.filesDir, "analisador_iq_sessoes.csv")
+    private val appContext = context.applicationContext
+    private val file = File(appContext.filesDir, "analisador_iq_sessoes.csv")
+    private val exportSnapshot = File(appContext.cacheDir, "analisador_iq_sessoes_export.csv")
     private var active = false
-    private var lastCandleKey = ""
+    private val recordedCandleKeys = mutableSetOf<String>()
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
 
     @Synchronized fun startSession(market: String, timeframe: String) {
@@ -27,14 +29,15 @@ class SessionRecorder(context: Context) {
     }
 
     @Synchronized fun logDetection(market: String, timeframe: String, detection: ScreenCandleReader.Detection) {
-        if (!active) return
-        detection.candles.forEach { candle ->
-            val key = market + "_" + timeframe + "_" + candle.timestamp
-            if (key != lastCandleKey) {
+        if (!active || detection.confidence < 75 || detection.candles.size < 2) return
+        // The rightmost candle is still forming. Persist only closed candles.
+        detection.candles.dropLast(1).forEach { candle ->
+            val key = "${market}_${timeframe}_${candle.timestamp}"
+            if (recordedCandleKeys.add(key)) {
                 append(listOf("CANDLE", dateFormat.format(Date()), market, timeframe, candle.timestamp.toString(),
                     candle.open.toString(), candle.high.toString(), candle.low.toString(), candle.close.toString(),
-                    detection.candles.size.toString(), detection.confidence.toString(), "", "", "", detection.message))
-                lastCandleKey = key
+                    detection.candles.size.toString(), detection.confidence.toString(), "", "", "",
+                    "Candle fechado; coordenadas relativas da tela"))
             }
         }
     }
@@ -46,7 +49,14 @@ class SessionRecorder(context: Context) {
             signal.patterns, signal.note))
     }
 
-    @Synchronized fun exportFile(): File? = if (file.exists() && file.length() > 0L) file else null
+    /** Creates an immutable export copy so capture can continue during sharing. */
+    @Synchronized fun exportFile(): File? {
+        if (!file.exists() || file.length() == 0L) return null
+        return runCatching {
+            file.copyTo(exportSnapshot, overwrite = true)
+            exportSnapshot
+        }.getOrNull()
+    }
 
     @Synchronized fun exportText(): String = if (file.exists()) file.readText() else ""
 
