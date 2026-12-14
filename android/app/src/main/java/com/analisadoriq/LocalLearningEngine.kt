@@ -68,6 +68,22 @@ class LocalLearningEngine(context: Context, private val market: String, private 
             return LearningSignal("AGUARDAR", null, samples, "—", "Mesmo candle visual; aguardando mudança real no gráfico")
         }
 
+        // The current reader reconstructs OHLC from screen pixels, not broker quote prices.
+        // Keep visual pattern inspection available, but do not train or issue CALL/PUT from
+        // pixel coordinates. Re-enable learning only after a verified quote-price source exists.
+        if (!PRICE_SOURCE_VALIDATED) {
+            history.add(candle)
+            lastTimestamp = candle.timestamp
+            if (history.size > 250) history.removeAt(0)
+            save()
+            val visualPatterns = CandlestickPatternAnalyzer.detect(history)
+            return LearningSignal(
+                "AGUARDAR", null, samples, nearestFib(history),
+                "Aprendizado e sinais bloqueados: leitura atual usa coordenadas da tela, não cotações reais.",
+                patternSummary(visualPatterns)
+            )
+        }
+
         // The newly closed candle resolves the previous candle's forecast.
         pendingFeatures?.let { features ->
             val actualUp = if (candle.close > candle.open) 1.0 else 0.0
@@ -260,6 +276,7 @@ class LocalLearningEngine(context: Context, private val market: String, private 
     }
 
     companion object {
+        private const val PRICE_SOURCE_VALIDATED = false
         private const val MIN_TRAINING_SAMPLES = 150
         private const val LEARNING_RATE = 0.08
         private const val L2 = 0.001
