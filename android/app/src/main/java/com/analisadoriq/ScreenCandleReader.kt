@@ -140,8 +140,16 @@ object ScreenCandleReader {
         if (quality < 75) {
             return Detection(emptyList(), quality, "Leitura rejeitada: qualidade estrutural ${quality}% (mínimo 75%).")
         }
-        val candles = timed.map { it.candle }.distinctBy { it.timestamp }
-        return Detection(candles, quality, "Leitura validada: ${candles.size} candles • coordenadas relativas da tela • qualidade ${quality}%")
+        val candles = timed.map { it.candle }
+        // If two visible bars map to the same timeframe bucket, the horizontal
+        // geometry is not reliable enough to reconstruct chronology. Reject instead
+        // of silently dropping one bar and feeding a distorted sequence downstream.
+        if (candles.map { it.timestamp }.toSet().size != candles.size ||
+            candles.zipWithNext().any { (a, b) -> b.timestamp <= a.timestamp }
+        ) {
+            return Detection(emptyList(), quality, "Leitura rejeitada: horários de candles duplicados ou fora de ordem. Ajuste zoom/área e tente novamente.")
+        }
+        return Detection(candles, quality, "Leitura estrutural validada: ${candles.size} candles • coordenadas relativas da tela • qualidade visual ${quality}% (não representa precisão de cotação)")
     }
 
     private fun isBullish(r: Int, g: Int, b: Int): Boolean =
