@@ -34,17 +34,21 @@ object CandlestickPatternAnalyzer {
         val downTrend = candles.takeLast(5).let { it.size >= 4 && it.last().close < it.first().close }
 
         if (small(a)) add("Doji", 0, 55, "Indecisão entre compradores e vendedores")
-        if (bodySize / r <= 0.30 && down >= body * 2.0 && up <= body * 0.8 && downTrend)
+        if (small(a) && down / r < 0.08) add("Dragonfly Doji", 1, 62, "Doji com longa sombra inferior")
+        if (small(a) && up / r < 0.08) add("Gravestone Doji", -1, 62, "Doji com longa sombra superior")
+        if (small(a) && up / r > 0.25 && down / r > 0.25) add("Long-Legged Doji", 0, 58, "Grande indecisão e volatilidade")
+
+        if (bodySize / r <= 0.30 && down >= bodySize * 2.0 && up <= bodySize * 0.8 && downTrend)
             add("Martelo", 1, 75, "Rejeição de preços baixos após queda")
-        if (bodySize / r <= 0.30 && up >= body * 2.0 && down <= body * 0.8 && upTrend)
+        if (bodySize / r <= 0.30 && up >= bodySize * 2.0 && down <= bodySize * 0.8 && upTrend)
             add("Enforcado", -1, 65, "Possível reversão após alta; exige confirmação")
-        if (body / r <= 0.30 && up >= body * 2.0 && down <= body * 0.8 && downTrend)
+        if (bodySize / r <= 0.30 && up >= bodySize * 2.0 && down <= bodySize * 0.8 && downTrend)
             add("Martelo invertido", 1, 65, "Possível reversão de alta; exige confirmação")
-        if (body / r <= 0.30 && down >= body * 2.0 && up <= body * 0.8 && upTrend)
+        if (bodySize / r <= 0.30 && down >= bodySize * 2.0 && up <= bodySize * 0.8 && upTrend)
             add("Estrela cadente", -1, 75, "Rejeição de preços altos após alta")
         if (longBody(a) && up / r < 0.08 && down / r < 0.08)
             add("Marubozu " + (if (bull(a)) "de alta" else "de baixa"), if (bull(a)) 1 else -1, 80, "Domínio forte de um lado no candle")
-        if (body / r < 0.35 && up / r > 0.25 && down / r > 0.25)
+        if (bodySize / r < 0.35 && up / r > 0.25 && down / r > 0.25)
             add("Spinning Top", 0, 45, "Indecisão; direção depende do contexto")
 
         if (b != null) {
