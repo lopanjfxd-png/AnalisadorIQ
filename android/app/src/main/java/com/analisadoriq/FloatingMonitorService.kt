@@ -46,6 +46,7 @@ class FloatingMonitorService : Service() {
     private var panel: View? = null
     private var params: LayoutParams? = null
     private var expanded = false
+    private var compactMode = false
     private var market = "OTC"
     private var timeframe = "M1"
     private var frameCount = 0
@@ -196,8 +197,14 @@ class FloatingMonitorService : Service() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val title = TextView(this).apply { text = "ANALISADOR IQ"; setTextColor(Color.rgb(55, 211, 157)); textSize = 14f; setPadding(0, 0, 8, 8) }
+        val expandButton = Button(this).apply {
+            text = "＋"
+            textSize = 14f
+            contentDescription = "Expandir ou recolher painel"
+        }
         val closeTop = Button(this).apply { text = "X"; textSize = 12f; setTextColor(Color.RED); contentDescription = "Fechar monitor"; setOnClickListener { stopSelf() } }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(expandButton, LinearLayout.LayoutParams(42, 42))
         header.addView(closeTop, LinearLayout.LayoutParams(42, 42))
         statusView = TextView(this).apply {
             text = "MONITOR PRONTO\nAutorize a captura para começar"
@@ -237,7 +244,8 @@ class FloatingMonitorService : Service() {
         val exportButton = Button(this).apply { text = "ENVIAR"; setOnClickListener { shareSessionFile() } }
         val collapse = Button(this).apply {
             text = "−"
-            setOnClickListener { expanded = !expanded; statusView?.visibility = if (expanded) View.VISIBLE else View.GONE }
+            contentDescription = "Recolher painel"
+            setOnClickListener { setCompactPanel(true) }
         }
         val closeBottom = Button(this).apply {
             text = "X FECHAR"
@@ -254,6 +262,7 @@ class FloatingMonitorService : Service() {
         rowTwo.addView(closeBottom, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         controls.addView(rowOne); controls.addView(rowTwo)
         root.addView(header); root.addView(statusView); root.addView(controls)
+        expandButton.setOnClickListener { setCompactPanel(!compactMode) }
         val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
         params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, type,
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -279,6 +288,16 @@ class FloatingMonitorService : Service() {
         })
         panel = root
         runCatching { windowManager?.addView(root, params) }
+    }
+
+    private fun setCompactPanel(compact: Boolean) {
+        compactMode = compact
+        statusView?.visibility = if (compact) View.GONE else View.VISIBLE
+        (panel as? LinearLayout)?.let { root ->
+            if (root.childCount >= 3) root.getChildAt(2).visibility = if (compact) View.GONE else View.VISIBLE
+            root.setPadding(if (compact) 10 else 18, if (compact) 4 else 14, if (compact) 10 else 18, if (compact) 4 else 14)
+            runCatching { windowManager?.updateViewLayout(root, params) }
+        }
     }
 
     private fun isStableDetection(detection: ScreenCandleReader.Detection): Boolean {
