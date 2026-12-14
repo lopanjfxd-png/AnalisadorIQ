@@ -78,15 +78,7 @@ class LocalLearningEngine(context: Context, private val market: String, private 
             if (history.size > 250) history.removeAt(0)
             save()
             val visualPatterns = CandlestickPatternAnalyzer.detect(history)
-            val bullishScore = visualPatterns.filter { it.direction > 0 }.sumOf { it.strength }
-            val bearishScore = visualPatterns.filter { it.direction < 0 }.sumOf { it.strength }
-            val bullishCount = visualPatterns.count { it.direction > 0 }
-            val bearishCount = visualPatterns.count { it.direction < 0 }
-            val visualSetup = when {
-                bullishCount >= 2 && bullishScore >= 130 && bullishScore >= bearishScore * 1.6 -> "POSSÍVEL COMPRA • VISUAL"
-                bearishCount >= 2 && bearishScore >= 130 && bearishScore >= bullishScore * 1.6 -> "POSSÍVEL VENDA • VISUAL"
-                else -> "AGUARDAR"
-            }
+            val visualSetup = evaluateVisualConfluence(history, visualPatterns)
             return LearningSignal(
                 "AGUARDAR", null, samples, nearestFib(history),
                 "Cenário visual experimental; sinais operacionais bloqueados até validar cotações reais.",
@@ -146,7 +138,9 @@ class LocalLearningEngine(context: Context, private val market: String, private 
         val ema12 = ema(closes, 12)
         val ema26 = ema(closes, 26)
         val macd = ema12.last() - ema26.last()
-        val macdSignal = ema((0 until closes.size).map { ema(closes, 12)[it] - ema(closes, 26)[it] }, 9).last()
+        val ema12Series = ema(closes, 12)
+        val ema26Series = ema(closes, 26)
+        val macdSignal = ema(ema12Series.indices.map { ema12Series[it] - ema26Series[it] }, 9).last()
         val rsi = rsi(closes, 14)
         val atr = atr(c, 14).coerceAtLeast(1e-9)
         val last = c.last()
@@ -172,6 +166,56 @@ class LocalLearningEngine(context: Context, private val market: String, private 
             (nearestDistance / 3.0).coerceIn(0.0, 1.0),
             (volatility * 1000.0).coerceIn(0.0, 1.0)
         )
+    }
+
+    /**
+     * Experimental confluence on screen-relative candle geometry only.
+     * It is deliberately NOT a probability and never unlocks CALL/PUT.
+     */
+    private fun evaluateVisualConfluence(candles: List<PriceCandle>, patterns: List<CandlePattern>): String {
+        if (candles.size < 35) return "AGUARDAR"
+        val closes = candles.map { it.close }
+        val ema9 = ema(closes, 9).last()
+        val ema21 = ema(closes, 21).last()
+        val ema50 = ema(closes, 50).last()
+        val rsiValue = rsi(closes, 14)
+        val atrValue = atr(candles, 14).coerceAtLeast(1e-9)
+        val last = candles.last()
+        val recent = candles.takeLast(8)
+        val prior = candles.dropLast(8).takeLast(8)
+        if (prior.size < 8) return "AGUARDAR"
+
+        var bullish = 0
+        var bearish = 0
+        // Trend alignment.
+        if (ema9 > ema21 && ema21 > ema50) bullish += 2
+        if (ema9 < ema21 && ema21 < ema50) bearish += 2
+        // Momentum: avoid extreme overbought/oversold readings as standalone entries.
+        if (rsiValue in 52.0..68.0) bullish++
+        if (rsiValue in 32.0..48.0) bearish++
+        // Recent swing structure, using relative screen-space highs/lows.
+        val recentHigh = recent.maxOf { it.high }
+        val recentLow = recent.minOf { it.low }
+        val priorHigh = prior.maxOf { it.high }
+        val priorLow = prior.minOf { it.low }
+        if (recentHigh > priorHigh && recentLow > priorLow) bullish += 2
+        if (recentHigh < priorHigh && recentLow < priorLow) bearish += 2
+        // Pattern confirmation is weighted below trend and structure.
+        val bullPatterns = patterns.filter { it.direction > 0 && it.name !in setOf("Flâmula de alta em formação", "Bandeira de alta em formação") }
+        val bearPatterns = patterns.filter { it.direction < 0 && it.name !in setOf("Flâmula de baixa em formação", "Bandeira de baixa em formação") }
+        if (bullPatterns.any { it.strength >= 65 }) bullish++
+        if (bearPatterns.any { it.strength >= 65 }) bearish++
+        // Volatility sanity: suppress dead-flat and extreme expansion conditions.
+        val normalizedRange = (last.high - last.low) / atrValue
+        if (normalizedRange in 0.5..2.2) {
+            if (bullish > bearish) bullish++
+            if (bearish > bullish) bearish++
+        }
+        return when {
+            bullish >= 5 && bullish - bearish >= 3 -> "POSSÍVEL COMPRA • VISUAL"
+            bearish >= 5 && bearish - bullish >= 3 -> "POSSÍVEL VENDA • VISUAL"
+            else -> "AGUARDAR"
+        }
     }
 
     private fun patternSummary(patterns: List<CandlePattern>): String {
