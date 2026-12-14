@@ -198,7 +198,7 @@ class FloatingMonitorService : Service() {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val title = TextView(this).apply { text = "ANALISADOR IQ"; setTextColor(Color.rgb(55, 211, 157)); textSize = 14f; setPadding(0, 0, 8, 8) }
         val expandButton = Button(this).apply {
-            text = "＋"
+            text = "−"
             textSize = 14f
             contentDescription = "Expandir ou recolher painel"
         }
@@ -262,7 +262,10 @@ class FloatingMonitorService : Service() {
         rowTwo.addView(closeBottom, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         controls.addView(rowOne); controls.addView(rowTwo)
         root.addView(header); root.addView(statusView); root.addView(controls)
-        expandButton.setOnClickListener { setCompactPanel(!compactMode) }
+        expandButton.setOnClickListener {
+            setCompactPanel(!compactMode)
+            expandButton.text = if (compactMode) "＋" else "−"
+        }
         val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
         params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, type,
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN,
