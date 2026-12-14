@@ -27,6 +27,7 @@ import android.view.Window
 import android.view.WindowManager.LayoutParams
 import android.util.DisplayMetrics
 import android.os.Handler
+import android.os.SystemClock
 import android.os.Looper
 import android.content.pm.ServiceInfo
 
@@ -41,6 +42,9 @@ class FloatingMonitorService : Service() {
     private var market = "OTC"
     private var timeframe = "M1"
     private var frameCount = 0
+    private var analyzedFrameCount = 0
+    private var lastAnalysisAt = 0L
+    private val analysisIntervalMs = 1_000L // 1 quadro analisado por segundo
     private val handler = Handler(Looper.getMainLooper())
     private var statusView: TextView? = null
 
@@ -76,16 +80,21 @@ class FloatingMonitorService : Service() {
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = manager.getMediaProjection(resultCode, data)
         val metrics = resources.displayMetrics
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
+        // Reduz a imagem processada para 720 px de largura, preservando a proporção.
+        val width = 720
+        val height = (metrics.heightPixels * (width.toFloat() / metrics.widthPixels)).toInt().coerceAtLeast(1)
         reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
         reader?.setOnImageAvailableListener({ source ->
             val image = source.acquireLatestImage()
             if (image != null) {
                 frameCount++
+                val now = SystemClock.elapsedRealtime()
+                val shouldAnalyze = now - lastAnalysisAt >= analysisIntervalMs
                 image.close()
-                if (frameCount % 30 == 0) {
-                    handler.post { statusView?.text = "TELA CAPTURADA • $frameCount quadros\nLeitura visual em desenvolvimento" }
+                if (shouldAnalyze) {
+                    lastAnalysisAt = now
+                    analyzedFrameCount++
+                    handler.post { statusView?.text = "CAPTURA REDUZIDA • $analyzedFrameCount análises\nSINAL: AGUARDAR • probabilidade não validada" }
                 }
             }
         }, HandlerThreadHolder.handler)
@@ -135,7 +144,13 @@ class FloatingMonitorService : Service() {
             text = "−"
             setOnClickListener { expanded = !expanded; statusView?.visibility = if (expanded) View.VISIBLE else View.GONE }
         }
-        controls.addView(marketButton); controls.addView(tfButton); controls.addView(collapse)
+        val close = Button(this).apply {
+            text = "X"
+            setTextColor(Color.RED)
+            contentDescription = "Fechar monitor e encerrar captura"
+            setOnClickListener { stopSelf() }
+        }
+        controls.addView(marketButton); controls.addView(tfButton); controls.addView(collapse); controls.addView(close)
         root.addView(header); root.addView(statusView); root.addView(controls)
         val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
         params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, type,
@@ -166,7 +181,7 @@ class FloatingMonitorService : Service() {
 
     private fun refreshStatus() {
         statusView?.text = if (projection == null) "MONITOR PRONTO\nAutorize a captura para começar"
-            else "CAPTURANDO TELA • $market • $timeframe\nLeitura visual em desenvolvimento"
+            else "CAPTURANDO • $market • $timeframe\nSINAL: AGUARDAR • probabilidade não validada"
     }
 
     override fun onDestroy() {
