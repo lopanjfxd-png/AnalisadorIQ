@@ -190,9 +190,12 @@ class FloatingMonitorService : Service() {
     }.getOrNull()
 
     private fun showOverlay() {
+        val dp = resources.displayMetrics.density
+        val headerButtonWidth = (36 * dp).toInt()
+        val compactButtonHeight = (34 * dp).toInt()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(8, 4, 8, 4)
+            setPadding((8 * dp).toInt(), (4 * dp).toInt(), (8 * dp).toInt(), (4 * dp).toInt())
             setBackgroundColor(Color.rgb(15, 27, 43))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -202,14 +205,14 @@ class FloatingMonitorService : Service() {
             textSize = 12f
             minWidth = 0
             minimumWidth = 0
-            minHeight = 32
-            minimumHeight = 32
+            minHeight = compactButtonHeight
+            minimumHeight = compactButtonHeight
             setPadding(2, 0, 2, 0)
             contentDescription = "Expandir ou recolher painel"
         }
-        val closeTop = Button(this).apply { text = "×"; textSize = 16f; minWidth = 0; minimumWidth = 0; minHeight = 32; minimumHeight = 32; setPadding(2, 0, 2, 0); setTextColor(Color.RED); contentDescription = "Fechar monitor"; setOnClickListener { stopSelf() } }
+        val closeTop = Button(this).apply { text = "×"; textSize = 16f; minWidth = 0; minimumWidth = 0; minHeight = compactButtonHeight; minimumHeight = compactButtonHeight; setPadding(2, 0, 2, 0); setTextColor(Color.RED); contentDescription = "Fechar monitor"; setOnClickListener { stopSelf() } }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(expandButton, LinearLayout.LayoutParams(36, 32))
+        header.addView(expandButton, LinearLayout.LayoutParams(headerButtonWidth, compactButtonHeight))
         header.addView(closeTop, LinearLayout.LayoutParams(36, 32))
         statusView = TextView(this).apply {
             text = "MONITOR PRONTO\nAutorize a captura para começar"
@@ -248,7 +251,7 @@ class FloatingMonitorService : Service() {
             }
         }
         val exportButton = Button(this).apply { text = "ENVIAR"; setOnClickListener { shareSessionFile() } }
-        rowOne.addView(marketButton, LinearLayout.LayoutParams(0, 34, 1f))
+        rowOne.addView(marketButton, LinearLayout.LayoutParams(0, compactButtonHeight, 1f))
         rowOne.addView(tfButton, LinearLayout.LayoutParams(0, 34, 1f))
         rowOne.addView(areaButton, LinearLayout.LayoutParams(0, 34, 1f))
         rowTwo.addView(recordButton, LinearLayout.LayoutParams(0, 34, 1f))
@@ -262,8 +265,8 @@ class FloatingMonitorService : Service() {
             button.isAllCaps = false
             button.minWidth = 0
             button.minimumWidth = 0
-            button.minHeight = 34
-            button.minimumHeight = 34
+            button.minHeight = compactButtonHeight
+            button.minimumHeight = compactButtonHeight
             button.setPadding(3, 0, 3, 0)
         }
         expandButton.setOnClickListener {
@@ -302,7 +305,7 @@ class FloatingMonitorService : Service() {
         statusView?.visibility = if (compact) View.GONE else View.VISIBLE
         (panel as? LinearLayout)?.let { root ->
             if (root.childCount >= 3) root.getChildAt(2).visibility = if (compact) View.GONE else View.VISIBLE
-            root.setPadding(8, if (compact) 4 else 8, 8, if (compact) 4 else 8)
+            root.setPadding((8 * resources.displayMetrics.density).toInt(), (if (compact) 4 else 8) * resources.displayMetrics.density.toInt(), (8 * resources.displayMetrics.density).toInt(), (if (compact) 4 else 8) * resources.displayMetrics.density.toInt())
             runCatching { windowManager?.updateViewLayout(root, params) }
         }
     }
