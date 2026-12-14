@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AnalisadorIQApp(api: ApiClient) {
     val scope = rememberCoroutineScope()
+    val activity = androidx.compose.ui.platform.LocalContext.current as? MainActivity
     var token by remember { mutableStateOf(api.savedToken()) }
     var selectedTf by remember { mutableStateOf("M1") }
     var symbols by remember { mutableStateOf(emptyList<MarketSymbol>()) }
@@ -84,10 +85,12 @@ fun AnalisadorIQApp(api: ApiClient) {
             verticalArrangement = Arrangement.spacedBy(13.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("ANALISADOR IQ", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("ANALISADOR IQ", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { activity?.finishAffinity() }) { Text("X", color = Color.Red, fontWeight = FontWeight.Bold) }
+                }
                 Text("Painel de análise", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Text("Dados de mercado • decisão manual", color = Muted, fontSize = 13.sp)
-                val activity = androidx.compose.ui.platform.LocalContext.current as? MainActivity
                 Button(onClick = { activity?.startMonitor() }, modifier = Modifier.fillMaxWidth()) {
                     Text("INICIAR JANELA FLUTUANTE")
                 }
