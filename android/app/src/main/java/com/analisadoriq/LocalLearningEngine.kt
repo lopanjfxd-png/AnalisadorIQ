@@ -208,8 +208,12 @@ class LocalLearningEngine(context: Context, private val market: String, private 
         // Volatility sanity: suppress dead-flat and extreme expansion conditions.
         val normalizedRange = (last.high - last.low) / atrValue
         if (normalizedRange in 0.5..2.2) {
-            if (bullish > bearish) bullish++
-            if (bearish > bullish) bearish++
+            // Apply the volatility bonus from the original score snapshot so
+            // the result cannot depend on which direction is evaluated first.
+            when {
+                bullish > bearish -> bullish++
+                bearish > bullish -> bearish++
+            }
         }
         return when {
             bullish >= 5 && bullish - bearish >= 3 -> "POSSÍVEL COMPRA • VISUAL"
@@ -260,7 +264,10 @@ class LocalLearningEngine(context: Context, private val market: String, private 
         val tail = changes.takeLast(period)
         val gains = tail.sumOf { max(it, 0.0) } / period
         val losses = tail.sumOf { max(-it, 0.0) } / period
+        // A completely flat series is neutral, not maximally overbought.
+        if (gains == 0.0 && losses == 0.0) return 50.0
         if (losses == 0.0) return 100.0
+        if (gains == 0.0) return 0.0
         return 100.0 - 100.0 / (1.0 + gains / losses)
     }
 
