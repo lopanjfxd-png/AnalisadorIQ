@@ -52,6 +52,9 @@ class FloatingMonitorService : Service() {
     private var learner: LocalLearningEngine? = null
     private var learnerKey = ""
     private var lastFedTimestamp = 0L
+    private var selectorView: ChartRegionSelectorView? = null
+    private val cropPrefs by lazy { getSharedPreferences("chart_region", Context.MODE_PRIVATE) }
+    private fun chartCrop(): FloatArray = floatArrayOf(cropPrefs.getFloat("left",0.06f),cropPrefs.getFloat("top",0.16f),cropPrefs.getFloat("right",0.94f),cropPrefs.getFloat("bottom",0.86f))
 
     override fun onCreate() {
         super.onCreate()
@@ -100,7 +103,7 @@ class FloatingMonitorService : Service() {
                     image.close()
                     if (bitmap != null) {
                         analyzedFrameCount++
-                        val detection = ScreenCandleReader.read(bitmap, timeframe)
+                        val detection = ScreenCandleReader.read(bitmap, timeframe, chartCrop())
                         bitmap.recycle()
                         if (detection.candles.isNotEmpty()) {
                             val key = "${market}_${timeframe}"
@@ -202,6 +205,11 @@ class FloatingMonitorService : Service() {
                 refreshStatus()
             }
         }
+        val areaButton = Button(this).apply {
+            text = "ÁREA"
+            contentDescription = "Selecionar manualmente a região do gráfico"
+            setOnClickListener { beginRegionSelection() }
+        }
         val collapse = Button(this).apply {
             text = "−"
             setOnClickListener { expanded = !expanded; statusView?.visibility = if (expanded) View.VISIBLE else View.GONE }
@@ -212,7 +220,7 @@ class FloatingMonitorService : Service() {
             contentDescription = "Fechar monitor e encerrar captura"
             setOnClickListener { stopSelf() }
         }
-        controls.addView(marketButton); controls.addView(tfButton); controls.addView(collapse); controls.addView(close)
+        controls.addView(marketButton); controls.addView(tfButton); controls.addView(areaButton); controls.addView(collapse); controls.addView(close)
         root.addView(header); root.addView(statusView); root.addView(controls)
         val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
         params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, type,
@@ -241,6 +249,27 @@ class FloatingMonitorService : Service() {
         runCatching { windowManager?.addView(root, params) }
     }
 
+    private fun beginRegionSelection() {
+        if (selectorView != null) return
+        val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
+        val selector = ChartRegionSelectorView(this, { crop ->
+            cropPrefs.edit().putFloat("left", crop[0]).putFloat("top", crop[1]).putFloat("right", crop[2]).putFloat("bottom", crop[3]).apply()
+            removeRegionSelector()
+            handler.post { statusView?.text = "ÁREA DO GRÁFICO SALVA\\nCaptura e leitura visual ativadas" }
+        }, { removeRegionSelector() })
+        selectorView = selector
+        val selectorParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, type,
+            LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START }
+        runCatching { windowManager?.addView(selector, selectorParams) }
+            .onFailure { selectorView = null; statusView?.text = "Não foi possível abrir seleção da área" }
+    }
+
+    private fun removeRegionSelector() {
+        selectorView?.let { runCatching { windowManager?.removeView(it) } }
+        selectorView = null
+    }
+
     private fun refreshStatus() {
         statusView?.text = if (projection == null) "MONITOR PRONTO\nAutorize a captura para começar"
             else "CAPTURANDO • $market • $timeframe\nSINAL: AGUARDAR • probabilidade não validada"
@@ -251,6 +280,7 @@ class FloatingMonitorService : Service() {
         virtualDisplay?.release()
         reader?.close()
         projection?.stop()
+        removeRegionSelector()
         panel?.let { runCatching { windowManager?.removeView(it) } }
         super.onDestroy()
     }
