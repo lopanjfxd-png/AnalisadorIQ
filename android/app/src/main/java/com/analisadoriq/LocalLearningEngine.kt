@@ -39,6 +39,7 @@ class LocalLearningEngine(context: Context, private val market: String, private 
     init { load() }
 
     @Synchronized fun hasHistory(): Boolean = history.isNotEmpty()
+    @Synchronized fun lastProcessedTimestamp(): Long = lastTimestamp
 
     @Synchronized
     fun onClosedCandle(candle: PriceCandle): LearningSignal {
