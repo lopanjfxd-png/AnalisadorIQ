@@ -93,10 +93,10 @@ object ScreenCandleReader {
             val openY = if (bullish) bodyBottom.toDouble() else bodyTop.toDouble()
             val closeY = if (bullish) bodyTop.toDouble() else bodyBottom.toDouble()
             val candle = PriceCandle(
-                open = bottom - openY,
-                high = bottom - highY,
-                low = bottom - lowY,
-                close = bottom - closeY,
+                open = bottom.toDouble() - openY,
+                high = bottom.toDouble() - highY,
+                low = bottom.toDouble() - lowY,
+                close = bottom.toDouble() - closeY,
                 timestamp = 0L
             )
             if (candle.high < max(candle.open, candle.close) ||
