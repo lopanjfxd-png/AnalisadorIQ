@@ -112,11 +112,29 @@ object ScreenCandleReader {
             return Detection(emptyList(), 0, "Leitura insuficiente: ${ordered.size}/35 candles válidos. Ajuste a área ou o zoom.")
         }
 
-        // Anchor time to the rightmost (forming) candle. Derive older candle times
-        // from their horizontal positions, so a changing candle count cannot shift all timestamps.
-        val gaps = ordered.zipWithNext { a, b -> b.centerX - a.centerX }.filter { it > 2.0 }.sorted()
-        if (gaps.isEmpty()) return Detection(emptyList(), 0, "Espaçamento entre candles não identificado")
-        val spacing = gaps[gaps.size / 2]
+        // Estimate one candle pitch from the lower quartile of horizontal gaps.
+        // The median of ALL gaps is unsafe: missed candles create 2x/3x gaps.
+        val gaps = ordered.zipWithNext { a, b -> b.centerX - a.centerX }.filter { it >= 4.0 }.sorted()
+        if (gaps.size < 2) return Detection(emptyList(), 0, "Espaçamento insuficiente entre candles. Selecione somente a área do gráfico.")
+        val spacing = gaps[((gaps.size - 1) * 0.25).toInt()]
+        if (spacing < 4.0) return Detection(emptyList(), 0, "Espaçamento dos candles ambíguo. Afaste o zoom ou ajuste a área.")
+
+        // Convert each adjacent gap into an integer number of candle intervals.
+        // Cumulative offsets avoid duplicate timestamps from independent X rounding.
+        val barOffsets = IntArray(ordered.size)
+        val normalizedErrors = ArrayList<Double>()
+        for (index in 1 until ordered.size) {
+            val gap = ordered[index].centerX - ordered[index - 1].centerX
+            val ratio = gap / spacing
+            val barsBetween = ratio.roundToInt()
+            val error = abs(ratio - barsBetween)
+            if (ratio < 0.65 || barsBetween < 1 || error > 0.38) {
+                return Detection(emptyList(), 0, "Leitura rejeitada: espaçamento irregular entre candles (trecho " + index + "/" + (ordered.size - 1) + "). Ajuste o zoom e selecione apenas o gráfico.")
+            }
+            barOffsets[index] = barOffsets[index - 1] + barsBetween
+            normalizedErrors.add(error)
+        }
+
         val interval = when (timeframe) {
             "M1" -> 60_000L
             "M5" -> 300_000L
@@ -124,30 +142,21 @@ object ScreenCandleReader {
             "M15" -> 900_000L
             else -> 60_000L
         }
-        val rightmostX = ordered.last().centerX
         val currentBucket = now / interval * interval
-        val timed = ordered.takeLast(120).map { item ->
-            val barsBack = ((rightmostX - item.centerX) / spacing).roundToInt()
-            item.copy(candle = item.candle.copy(timestamp = currentBucket - barsBack * interval))
+        val newestOffset = barOffsets.last()
+        val firstIndex = (ordered.size - 120).coerceAtLeast(0)
+        val timed = (firstIndex until ordered.size).map { index ->
+            val barsBack = newestOffset - barOffsets[index]
+            ordered[index].copy(candle = ordered[index].candle.copy(timestamp = currentBucket - barsBack.toLong() * interval))
         }
 
         val structuralQuality = timed.map { it.dominance }.average()
-        val spacingConsistency = if (gaps.size < 2) 0.75 else {
-            val median = spacing.coerceAtLeast(1.0)
-            (1.0 - gaps.map { abs(it - median) / median }.average()).coerceIn(0.0, 1.0)
-        }
+        val spacingConsistency = (1.0 - (normalizedErrors.averageOrZero() / 0.38)).coerceIn(0.0, 1.0)
         val quality = ((structuralQuality * 75.0) + (spacingConsistency * 25.0)).toInt().coerceIn(0, 99)
-        if (quality < 75) {
-            return Detection(emptyList(), quality, "Leitura rejeitada: qualidade estrutural ${quality}% (mínimo 75%).")
-        }
+        if (quality < 75) return Detection(emptyList(), quality, "Leitura rejeitada: qualidade estrutural " + quality + "% (mínimo 75%).")
         val candles = timed.map { it.candle }
-        // If two visible bars map to the same timeframe bucket, the horizontal
-        // geometry is not reliable enough to reconstruct chronology. Reject instead
-        // of silently dropping one bar and feeding a distorted sequence downstream.
-        if (candles.map { it.timestamp }.toSet().size != candles.size ||
-            candles.zipWithNext().any { (a, b) -> b.timestamp <= a.timestamp }
-        ) {
-            return Detection(emptyList(), quality, "Leitura rejeitada: horários de candles duplicados ou fora de ordem. Ajuste zoom/área e tente novamente.")
+        if (candles.zipWithNext().any { (a, b) -> b.timestamp <= a.timestamp }) {
+            return Detection(emptyList(), quality, "Leitura rejeitada: sequência cronológica inconsistente. Refaça a seleção da área do gráfico.")
         }
         return Detection(candles, quality, "Leitura estrutural validada: ${candles.size} candles • coordenadas relativas da tela • qualidade visual ${quality}% (não representa precisão de cotação)")
     }
@@ -157,6 +166,8 @@ object ScreenCandleReader {
 
     private fun isBearish(r: Int, g: Int, b: Int): Boolean =
         r > 135 && r > g * 1.28 && r > b * 1.18 && (r - min(g, b)) > 45
+
+    private fun List<Double>.averageOrZero(): Double = if (isEmpty()) 0.0 else average()
 
     private fun Double.roundToInt(): Int = kotlin.math.round(this).toInt()
 }
