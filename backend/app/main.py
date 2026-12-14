@@ -41,8 +41,10 @@ async def otcharts_get(path: str, params: dict[str, Any] | None = None):
             response = await client.get(f"{OTCHARTS_BASE}{path}", headers=headers, params=params)
         if response.status_code == 401:
             raise HTTPException(status_code=502, detail="A chave OTCharts foi recusada ou revogada.")
+        if response.status_code == 402:
+            raise HTTPException(status_code=402, detail="A OTCharts recusou o plano desta conta (HTTP 402). A chave foi reconhecida, mas o plano gratuito pode estar pausado ou a conta pode exigir ativação de um plano de API. Confira o plano e o acesso IQ Option na sua conta OTCharts; não é um erro do token do aplicativo.")
         if response.status_code == 403:
-            raise HTTPException(status_code=403, detail="A chave não tem acesso ao book IQ Option ou ao instrumento solicitado.")
+            raise HTTPException(status_code=403, detail="A chave não tem acesso ao book IQ Option ou ao instrumento solicitado. Confira /v1/market/venues e os cinco instrumentos liberados no plano gratuito.")
         if response.status_code == 429:
             raise HTTPException(status_code=429, detail="Limite de requisições OTCharts atingido.")
         response.raise_for_status()
