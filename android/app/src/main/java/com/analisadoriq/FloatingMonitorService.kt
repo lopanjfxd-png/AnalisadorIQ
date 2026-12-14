@@ -305,7 +305,7 @@ class FloatingMonitorService : Service() {
         statusView?.visibility = if (compact) View.GONE else View.VISIBLE
         (panel as? LinearLayout)?.let { root ->
             if (root.childCount >= 3) root.getChildAt(2).visibility = if (compact) View.GONE else View.VISIBLE
-            root.setPadding((8 * resources.displayMetrics.density).toInt(), (if (compact) 4 else 8) * resources.displayMetrics.density.toInt(), (8 * resources.displayMetrics.density).toInt(), (if (compact) 4 else 8) * resources.displayMetrics.density.toInt())
+            root.setPadding((8 * resources.displayMetrics.density).toInt(), ((if (compact) 4 else 8) * resources.displayMetrics.density).toInt(), (8 * resources.displayMetrics.density).toInt(), ((if (compact) 4 else 8) * resources.displayMetrics.density).toInt())
             runCatching { windowManager?.updateViewLayout(root, params) }
         }
     }
