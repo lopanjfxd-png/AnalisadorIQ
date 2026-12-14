@@ -89,13 +89,13 @@ class FloatingMonitorService : Service() {
                 }
             }
         }, HandlerThreadHolder.handler)
+        projection?.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() { stopSelf() }
+        }, handler)
         virtualDisplay = projection?.createVirtualDisplay(
             "AnalisadorIQCapture", width, height, metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, handler
         )
-        projection?.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() { stopSelf() }
-        }, handler)
         statusView?.text = "CAPTURANDO TELA • $market • $timeframe\nAguardando leitura dos candles"
     }
 
