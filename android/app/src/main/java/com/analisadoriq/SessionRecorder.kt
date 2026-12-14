@@ -24,6 +24,13 @@ class SessionRecorder(context: Context) {
         append(listOf("SESSAO_INICIO", dateFormat.format(Date()), market, timeframe, "", "", "", "", "", "", "", "", "", "", "Gravacao iniciada"))
     }
 
+    @Synchronized fun logContextChange(oldMarket: String, oldTimeframe: String, newMarket: String, newTimeframe: String) {
+        if (!active) return
+        recordedCandleKeys.clear()
+        append(listOf("CONTEXTO_ALTERADO", dateFormat.format(Date()), newMarket, newTimeframe, "", "", "", "", "", "", "", "", "", "",
+            "Contexto anterior: $oldMarket/$oldTimeframe; novo contexto: $newMarket/$newTimeframe"))
+    }
+
     @Synchronized fun stopSession() {
         if (active) append(listOf("SESSAO_FIM", dateFormat.format(Date()), "", "", "", "", "", "", "", "", "", "", "", "", "Gravacao encerrada"))
         active = false
