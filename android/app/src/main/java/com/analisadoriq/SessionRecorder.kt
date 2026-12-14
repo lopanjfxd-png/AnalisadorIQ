@@ -46,6 +46,8 @@ class SessionRecorder(context: Context) {
             signal.patterns, signal.note))
     }
 
+    @Synchronized fun exportFile(): File? = if (file.exists() && file.length() > 0L) file else null
+
     @Synchronized fun exportText(): String = if (file.exists()) file.readText() else ""
 
     private fun append(values: List<String>) {
