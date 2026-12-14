@@ -30,12 +30,14 @@ object CandlestickPatternAnalyzer {
         val bodySize = body(a)
         val up = upper(a)
         val down = lower(a)
-        val upTrend = candles.takeLast(5).let { it.size >= 4 && it.last().close > it.first().close }
-        val downTrend = candles.takeLast(5).let { it.size >= 4 && it.last().close < it.first().close }
+        // Evaluate preceding candles, excluding the candle being classified.
+        val prior = candles.dropLast(1).takeLast(5)
+        val upTrend = prior.size >= 4 && prior.last().close > prior.first().close
+        val downTrend = prior.size >= 4 && prior.last().close < prior.first().close
 
         if (small(a)) add("Doji", 0, 55, "Indecisão entre compradores e vendedores")
-        if (small(a) && down / r < 0.08) add("Dragonfly Doji", 1, 62, "Doji com longa sombra inferior")
-        if (small(a) && up / r < 0.08) add("Gravestone Doji", -1, 62, "Doji com longa sombra superior")
+        if (small(a) && down / r > 0.60 && up / r < 0.10) add("Dragonfly Doji", 1, 62, "Doji com longa sombra inferior")
+        if (small(a) && up / r > 0.60 && down / r < 0.10) add("Gravestone Doji", -1, 62, "Doji com longa sombra superior")
         if (small(a) && up / r > 0.25 && down / r > 0.25) add("Long-Legged Doji", 0, 58, "Grande indecisão e volatilidade")
 
         if (bodySize / r <= 0.30 && down >= bodySize * 2.0 && up <= bodySize * 0.8 && downTrend)
@@ -50,6 +52,16 @@ object CandlestickPatternAnalyzer {
             add("Marubozu " + (if (bull(a)) "de alta" else "de baixa"), if (bull(a)) 1 else -1, 80, "Domínio forte de um lado no candle")
         if (bodySize / r < 0.35 && up / r > 0.25 && down / r > 0.25)
             add("Spinning Top", 0, 45, "Indecisão; direção depende do contexto")
+
+        // Single-bar price-action structures. These are observations, not entry signals.
+        if (b != null && a.high < b.high && a.low > b.low)
+            add("Inside Bar", 0, 58, "Consolidação dentro da máxima e mínima anteriores; aguardar rompimento confirmado")
+        if (b != null && a.high > b.high && a.low < b.low)
+            add("Outside Bar", if (bull(a)) 1 else -1, 58, "Expansão que supera a máxima e a mínima anteriores; direção depende do fechamento")
+        if (bodySize / r <= 0.35 && down / r >= 0.55 && up / r <= 0.15)
+            add("Pin Bar comprador", 1, 64, "Rejeição da região inferior; precisa ocorrer em suporte e ter confirmação")
+        if (bodySize / r <= 0.35 && up / r >= 0.55 && down / r <= 0.15)
+            add("Pin Bar vendedor", -1, 64, "Rejeição da região superior; precisa ocorrer em resistência e ter confirmação")
 
         if (b != null) {
             if (bear(b) && bull(a) && a.open <= b.close && a.close >= b.open)
