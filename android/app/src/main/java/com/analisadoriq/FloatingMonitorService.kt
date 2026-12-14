@@ -198,7 +198,9 @@ class FloatingMonitorService : Service() {
             textSize = 12f
             setPadding(0, 4, 0, 12)
         }
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val rowOne = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val rowTwo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val marketButton = Button(this).apply {
             text = "OTC"
             setOnClickListener { market = if (market == "OTC") "REAL" else "OTC"; text = market; refreshStatus() }
@@ -231,8 +233,13 @@ class FloatingMonitorService : Service() {
             text = "−"
             setOnClickListener { expanded = !expanded; statusView?.visibility = if (expanded) View.VISIBLE else View.GONE }
         }
-        controls.addView(marketButton); controls.addView(tfButton); controls.addView(areaButton)
-        controls.addView(recordButton); controls.addView(exportButton); controls.addView(collapse)
+        rowOne.addView(marketButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        rowOne.addView(tfButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        rowOne.addView(areaButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        rowTwo.addView(recordButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        rowTwo.addView(exportButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        rowTwo.addView(collapse, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        controls.addView(rowOne); controls.addView(rowTwo)
         root.addView(header); root.addView(statusView); root.addView(controls)
         val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
         params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, type,
