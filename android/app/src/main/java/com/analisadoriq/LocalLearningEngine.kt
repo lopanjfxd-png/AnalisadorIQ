@@ -78,6 +78,7 @@ class LocalLearningEngine(context: Context, private val market: String, private 
         pendingFeatures = featureSet
         pendingProbability = pUp
         pendingPatternNames = detectedPatterns.map { it.name }.toMutableList()
+        save()
 
         // Do not present an unvalidated model as an 80% probability.
         if (samples < MIN_TRAINING_SAMPLES) {
