@@ -16,16 +16,16 @@ object ScreenCandleReader {
 
     private data class PixelPoint(val x: Int, val y: Int, val bullish: Boolean)
 
-    fun read(bitmap: Bitmap, timeframe: String, now: Long = System.currentTimeMillis()): Detection {
+    fun read(bitmap: Bitmap, timeframe: String, crop: FloatArray = floatArrayOf(0.06f, 0.16f, 0.94f, 0.86f), now: Long = System.currentTimeMillis()): Detection {
         val w = bitmap.width
         val h = bitmap.height
         if (w < 200 || h < 200) return Detection(emptyList(), 0, "Imagem muito pequena")
 
         // Exclude top/bottom app controls and the outer price scale where possible.
-        val left = (w * 0.06f).toInt()
-        val right = (w * 0.94f).toInt()
-        val top = (h * 0.16f).toInt()
-        val bottom = (h * 0.86f).toInt()
+        val left = (w * crop[0].coerceIn(0f, 0.95f)).toInt()
+        val right = (w * crop[2].coerceIn(0.05f, 1f)).toInt().coerceAtLeast(left + 1)
+        val top = (h * crop[1].coerceIn(0f, 0.95f)).toInt()
+        val bottom = (h * crop[3].coerceIn(0.05f, 1f)).toInt().coerceAtLeast(top + 1)
         val points = ArrayList<PixelPoint>()
         val columnCounts = IntArray(right - left)
 
@@ -45,12 +45,12 @@ object ScreenCandleReader {
         }
         if (points.size < 100) return Detection(emptyList(), 0, "Não encontrei corpos de candles no gráfico")
 
-        val active = columnCounts.indices.filter { columnCounts[it] >= 2 }
+        val active = columnCounts.indices.filter { columnCounts[it] >= 3 }
         if (active.isEmpty()) return Detection(emptyList(), 0, "Candles não identificados")
         val groups = ArrayList<MutableList<Int>>()
         var group = mutableListOf(active.first())
         for (idx in active.drop(1)) {
-            if (idx - group.last() <= 7) group.add(idx)
+            if (idx - group.last() <= 3) group.add(idx)
             else { groups.add(group); group = mutableListOf(idx) }
         }
         groups.add(group)
