@@ -1,21 +1,31 @@
 import os
+import secrets
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from .indicators import analyze_closes, atr
 
 OTCHARTS_BASE = "https://otcharts.com"
 OTCHARTS_KEY = os.getenv("OTCHARTS_API_KEY", "").strip()
+APP_API_TOKEN = os.getenv("APP_API_TOKEN", "").strip()
 ALLOWED_TFS = {60, 300, 600, 900}
 
-app = FastAPI(title="Analisador IQ API", version="0.4.0")
+app = FastAPI(title="Analisador IQ API", version="0.5.0")
 
 
 class CandleSeries(BaseModel):
     closes: list[float] = Field(min_length=30, max_length=2000)
+
+
+def require_app_token(authorization: str | None = Header(default=None)):
+    if not APP_API_TOKEN:
+        raise HTTPException(status_code=503, detail="API ainda não configurada com autenticação.")
+    scheme, _, supplied = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not supplied or not secrets.compare_digest(supplied, APP_API_TOKEN):
+        raise HTTPException(status_code=401, detail="Autenticação necessária.")
 
 
 async def otcharts_get(path: str, params: dict[str, Any] | None = None):
@@ -24,7 +34,7 @@ async def otcharts_get(path: str, params: dict[str, Any] | None = None):
     headers = {
         "Authorization": f"Bearer {OTCHARTS_KEY}",
         "Accept": "application/json",
-        "User-Agent": "AnalisadorIQ/0.4"
+        "User-Agent": "AnalisadorIQ/0.5"
     }
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
@@ -51,26 +61,27 @@ def health():
         "status": "ok",
         "service": "analisador-iq",
         "market_data_configured": bool(OTCHARTS_KEY),
+        "authentication_configured": bool(APP_API_TOKEN),
         "market_data": "OTCharts IQ Option read-only"
     }
 
 
-@app.get("/v1/market/usage")
+@app.get("/v1/market/usage", dependencies=[Depends(require_app_token)])
 async def market_usage():
     return await otcharts_get("/v1/usage")
 
 
-@app.get("/v1/market/venues")
+@app.get("/v1/market/venues", dependencies=[Depends(require_app_token)])
 async def market_venues():
     return await otcharts_get("/v1/venues")
 
 
-@app.get("/v1/market/symbols")
+@app.get("/v1/market/symbols", dependencies=[Depends(require_app_token)])
 async def market_symbols():
     return await otcharts_get("/v1/symbols", {"venue": "iq"})
 
 
-@app.get("/v1/market/candles")
+@app.get("/v1/market/candles", dependencies=[Depends(require_app_token)])
 async def market_candles(
     symbol: str = Query(..., min_length=3, max_length=40),
     tf: int = Query(60),
@@ -102,7 +113,7 @@ async def market_candles(
     }
 
 
-@app.post("/v1/indicators")
+@app.post("/v1/indicators", dependencies=[Depends(require_app_token)])
 def indicators(payload: CandleSeries):
     try:
         return analyze_closes(payload.closes)
