@@ -14,11 +14,15 @@ class SessionRecorder(context: Context) {
     private var active = false
     private val recordedCandleKeys = mutableSetOf<String>()
     private val lastRecordedTimestamp = mutableMapOf<String, Long>()
+    private val recordedCandleFingerprints = linkedSetOf<String>()
+    private val statePrefs by lazy { appContext.getSharedPreferences("iq_session_recorder_state", Context.MODE_PRIVATE) }
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
 
     @Synchronized fun startSession(market: String, timeframe: String) {
         recordedCandleKeys.clear()
         lastRecordedTimestamp.clear()
+        recordedCandleFingerprints.clear()
+        statePrefs.getStringSet("candle_fingerprints", emptySet())?.let { recordedCandleFingerprints.addAll(it) }
         // Rehydrate deduplication keys from previous app sessions. The CSV is append-only,
         // so an app restart must not record the same market/timeframe candle again.
         if (file.exists() && file.length() > 0L) {
@@ -58,19 +62,31 @@ class SessionRecorder(context: Context) {
     @Synchronized fun logDetection(market: String, timeframe: String, detection: ScreenCandleReader.Detection) {
         if (!active || detection.confidence < 75 || detection.candles.size < 2) return
         // The rightmost candle is still forming. Persist only closed candles.
-        detection.candles.dropLast(1).forEach { candle ->
-            if (candle.timestamp <= 0L) return@forEach
-            val contextKey = "${market}_${timeframe}"
+        val contextKey = "${market}_${timeframe}"
+        val closed = detection.candles.dropLast(1)
+        closed.forEachIndexed { index, candle ->
+            if (candle.timestamp <= 0L) return@forEachIndexed
+            val previous = closed.getOrNull(index - 1)
+            // Fingerprint independent of estimated timestamp: the screen reader anchors
+            // the right edge to the phone clock, so a static chart can shift timestamps.
+            val fingerprint = buildString {
+                append(contextKey).append('|')
+                previous?.let { append(ohlcKey(it)).append('|') }
+                append(ohlcKey(candle))
+            }
             val key = "${contextKey}_${candle.timestamp}"
             val lastTimestamp = lastRecordedTimestamp[contextKey] ?: 0L
-            if (candle.timestamp > lastTimestamp && recordedCandleKeys.add(key)) {
+            if (candle.timestamp > lastTimestamp && key !in recordedCandleKeys &&
+                recordedCandleFingerprints.add(fingerprint)) {
+                recordedCandleKeys.add(key)
                 lastRecordedTimestamp[contextKey] = candle.timestamp
                 append(listOf("CANDLE", dateFormat.format(Date()), market, timeframe, candle.timestamp.toString(),
                     candle.open.toString(), candle.high.toString(), candle.low.toString(), candle.close.toString(),
                     detection.candles.size.toString(), detection.confidence.toString(), "", "", "",
-                    "Candle fechado; coordenadas relativas da tela"))
+                    "Candle fechado; coordenadas relativas da tela; deduplicado por sequência OHLC"))
             }
         }
+        statePrefs.edit().putStringSet("candle_fingerprints", recordedCandleFingerprints.toSet()).apply()
     }
 
     @Synchronized fun logSignal(market: String, timeframe: String, signal: LearningSignal) {
@@ -90,6 +106,8 @@ class SessionRecorder(context: Context) {
     }
 
     @Synchronized fun exportText(): String = if (file.exists()) file.readText() else ""
+
+    private fun ohlcKey(candle: PriceCandle): String = listOf(candle.open, candle.high, candle.low, candle.close).joinToString(",") { String.format(Locale.US, "%.2f", it) }
 
     private fun append(values: List<String>) {
         file.appendText(values.joinToString(";") { csv(it) } + "\n")
