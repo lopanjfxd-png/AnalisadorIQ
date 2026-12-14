@@ -53,6 +53,8 @@ class FloatingMonitorService : Service() {
     private var learnerKey = ""
     private var lastFedTimestamp = 0L
     private var selectorView: ChartRegionSelectorView? = null
+    private var recording = false
+    private lateinit var sessionRecorder: SessionRecorder
     private val cropPrefs by lazy { getSharedPreferences("chart_region", Context.MODE_PRIVATE) }
     private fun chartCrop(): FloatArray = floatArrayOf(cropPrefs.getFloat("left",0.06f),cropPrefs.getFloat("top",0.16f),cropPrefs.getFloat("right",0.94f),cropPrefs.getFloat("bottom",0.86f))
 
@@ -61,6 +63,7 @@ class FloatingMonitorService : Service() {
         createNotificationChannel()
         startAsForeground()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        sessionRecorder = SessionRecorder(this)
         showOverlay()
     }
 
@@ -106,6 +109,7 @@ class FloatingMonitorService : Service() {
                         val detection = ScreenCandleReader.read(bitmap, timeframe, chartCrop())
                         bitmap.recycle()
                         if (detection.candles.isNotEmpty()) {
+                            if (recording) sessionRecorder.logDetection(market, timeframe, detection)
                             val key = "${market}_${timeframe}"
                             if (key != learnerKey) {
                                 learnerKey = key
@@ -125,6 +129,7 @@ class FloatingMonitorService : Service() {
                                 }
                             }
                             val signal = latestSignal
+                            if (recording && signal != null) sessionRecorder.logSignal(market, timeframe, signal)
                             val status = if (signal != null) {
                                 "GRÁFICO LIDO • ${detection.candles.size} candles\n${detection.message}\nPadrões: ${signal.patterns}\n${signal.direction} • ${signal.probabilityPercent?.let { "$it%" } ?: "sem probabilidade validada"}\n${signal.note}"
                             } else {
@@ -182,12 +187,11 @@ class FloatingMonitorService : Service() {
             setPadding(18, 14, 18, 14)
             setBackgroundColor(Color.rgb(15, 27, 43))
         }
-        val header = TextView(this).apply {
-            text = "ANALISADOR IQ     ⋮"
-            setTextColor(Color.rgb(55, 211, 157))
-            textSize = 14f
-            setPadding(0, 0, 0, 10)
-        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val title = TextView(this).apply { text = "ANALISADOR IQ"; setTextColor(Color.rgb(55, 211, 157)); textSize = 14f; setPadding(0, 0, 8, 8) }
+        val closeTop = Button(this).apply { text = "X"; textSize = 12f; setTextColor(Color.RED); contentDescription = "Fechar monitor"; setOnClickListener { stopSelf() } }
+        header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(closeTop, LinearLayout.LayoutParams(42, 42))
         statusView = TextView(this).apply {
             text = "MONITOR PRONTO\nAutorize a captura para começar"
             setTextColor(Color.WHITE)
@@ -213,17 +217,22 @@ class FloatingMonitorService : Service() {
             contentDescription = "Selecionar manualmente a região do gráfico"
             setOnClickListener { beginRegionSelection() }
         }
+        val recordButton = Button(this).apply {
+            text = "GRAVAR"
+            setOnClickListener {
+                recording = !recording
+                text = if (recording) "GRAVANDO" else "GRAVAR"
+                setTextColor(if (recording) Color.RED else Color.BLACK)
+                if (recording) sessionRecorder.startSession(market, timeframe) else sessionRecorder.stopSession()
+            }
+        }
+        val exportButton = Button(this).apply { text = "ENVIAR"; setOnClickListener { shareSessionFile() } }
         val collapse = Button(this).apply {
             text = "−"
             setOnClickListener { expanded = !expanded; statusView?.visibility = if (expanded) View.VISIBLE else View.GONE }
         }
-        val close = Button(this).apply {
-            text = "X"
-            setTextColor(Color.RED)
-            contentDescription = "Fechar monitor e encerrar captura"
-            setOnClickListener { stopSelf() }
-        }
-        controls.addView(marketButton); controls.addView(tfButton); controls.addView(areaButton); controls.addView(collapse); controls.addView(close)
+        controls.addView(marketButton); controls.addView(tfButton); controls.addView(areaButton)
+        controls.addView(recordButton); controls.addView(exportButton); controls.addView(collapse)
         root.addView(header); root.addView(statusView); root.addView(controls)
         val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
         params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, type,
@@ -232,7 +241,7 @@ class FloatingMonitorService : Service() {
                 gravity = Gravity.TOP or Gravity.END
                 x = 20; y = 180
             }
-        header.setOnTouchListener(object : View.OnTouchListener {
+        title.setOnTouchListener(object : View.OnTouchListener {
             private var startX = 0; private var startY = 0
             private var touchX = 0f; private var touchY = 0f
             override fun onTouch(v: View, event: MotionEvent): Boolean {
@@ -250,6 +259,21 @@ class FloatingMonitorService : Service() {
         })
         panel = root
         runCatching { windowManager?.addView(root, params) }
+    }
+
+    private fun shareSessionFile() {
+        val report = sessionRecorder.exportText()
+        if (report.isBlank()) {
+            statusView?.text = "AINDA NÃO HÁ REGISTROS\nToque em GRAVAR e mantenha a captura ativa."
+            return
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, "Analisador IQ - relatório de sessão")
+            putExtra(Intent.EXTRA_TEXT, report)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(Intent.createChooser(send, "Enviar análise").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun beginRegionSelection() {
@@ -283,6 +307,7 @@ class FloatingMonitorService : Service() {
         virtualDisplay?.release()
         reader?.close()
         projection?.stop()
+        if (::sessionRecorder.isInitialized) sessionRecorder.stopSession()
         removeRegionSelector()
         panel?.let { runCatching { windowManager?.removeView(it) } }
         super.onDestroy()
