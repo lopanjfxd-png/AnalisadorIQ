@@ -72,12 +72,15 @@ object CandlestickPatternAnalyzer {
                 add("Piercing Line", 1, 70, "Fechamento comprador recupera mais da metade do candle anterior")
             if (bull(b) && bear(a) && a.open > b.close && a.close < (b.open + b.close) / 2.0 && a.close > b.open)
                 add("Dark Cloud Cover", -1, 70, "Fechamento vendedor perde mais da metade do candle anterior")
-            if (small(a) && longBody(b) && body(b) > body(a) * 2)
-                add("Harami", if (bull(b)) -1 else 1, 55, "Candle pequeno dentro do corpo anterior; possível perda de força")
-            if (near(a.low, b.low, max(r, range(b)) * 0.08))
-                add("Tweezer Bottom", 1, 65, "Fundos semelhantes sugerem suporte")
-            if (near(a.high, b.high, max(r, range(b)) * 0.08))
-                add("Tweezer Top", -1, 65, "Topos semelhantes sugerem resistência")
+            val currentBodyInsidePrevious = max(a.open, a.close) <= max(b.open, b.close) &&
+                min(a.open, a.close) >= min(b.open, b.close)
+            if (small(a) && longBody(b) && body(b) > body(a) * 2 && currentBodyInsidePrevious)
+                add("Harami", if (bull(b)) -1 else 1, 55, "Corpo do candle atual contido no corpo anterior; possível perda de força")
+            val tweezerTolerance = max(r, range(b)) * 0.025
+            if (bear(b) && bull(a) && downTrend && near(a.low, b.low, tweezerTolerance))
+                add("Tweezer Bottom", 1, 65, "Fundos muito próximos após queda; possível suporte")
+            if (bull(b) && bear(a) && upTrend && near(a.high, b.high, tweezerTolerance))
+                add("Tweezer Top", -1, 65, "Topos muito próximos após alta; possível resistência")
             if (longBody(a) && longBody(b) && bull(a) == bull(b))
                 add("Dois candles de força", if (bull(a)) 1 else -1, 60, "Continuação de pressão na mesma direção")
             if (small(b) && longBody(a))
@@ -89,14 +92,16 @@ object CandlestickPatternAnalyzer {
                 add("Estrela da manhã", 1, 88, "Padrão de três candles com possível reversão de alta")
             if (bull(c) && longBody(c) && small(b) && bear(a) && a.close < midB)
                 add("Estrela da noite", -1, 88, "Padrão de três candles com possível reversão de baixa")
-            if (bull(c) && bear(b) && bull(a) && a.close > c.close && a.open > b.close)
-                add("Bebê abandonado de alta (aproximação)", 1, 60, "Sequência de reversão; gaps não são confirmados nesta leitura")
-            if (bear(c) && bull(b) && bear(a) && a.close < c.close && a.open < b.close)
-                add("Bebê abandonado de baixa (aproximação)", -1, 60, "Sequência de reversão; gaps não são confirmados nesta leitura")
-            if (bull(c) && bull(b) && bull(a) && b.close > c.close && a.close > b.close)
-                add("Três soldados brancos", 1, 82, "Três fechamentos ascendentes")
-            if (bear(c) && bear(b) && bear(a) && b.close < c.close && a.close < b.close)
-                add("Três corvos negros", -1, 82, "Três fechamentos descendentes")
+            val soldierOpens = min(b.open, b.close) in min(c.open, c.close)..max(c.open, c.close) &&
+                min(a.open, a.close) in min(b.open, b.close)..max(b.open, b.close)
+            val crowOpens = max(b.open, b.close) in min(c.open, c.close)..max(c.open, c.close) &&
+                max(a.open, a.close) in min(b.open, b.close)..max(b.open, b.close)
+            if (bull(c) && bull(b) && bull(a) && longBody(c) && longBody(b) && longBody(a) &&
+                b.close > c.close && a.close > b.close && soldierOpens)
+                add("Três soldados brancos", 1, 82, "Três candles compradores fortes com aberturas sobrepostas")
+            if (bear(c) && bear(b) && bear(a) && longBody(c) && longBody(b) && longBody(a) &&
+                b.close < c.close && a.close < b.close && crowOpens)
+                add("Três corvos negros", -1, 82, "Três candles vendedores fortes com aberturas sobrepostas")
         }
         if (candles.size >= 5) {
             val last5 = candles.takeLast(5)
