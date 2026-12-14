@@ -13,10 +13,12 @@ class SessionRecorder(context: Context) {
     private val exportSnapshot = File(appContext.cacheDir, "analisador_iq_sessoes_export.csv")
     private var active = false
     private val recordedCandleKeys = mutableSetOf<String>()
+    private val lastRecordedTimestamp = mutableMapOf<String, Long>()
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
 
     @Synchronized fun startSession(market: String, timeframe: String) {
         recordedCandleKeys.clear()
+        lastRecordedTimestamp.clear()
         // Rehydrate deduplication keys from previous app sessions. The CSV is append-only,
         // so an app restart must not record the same market/timeframe candle again.
         if (file.exists() && file.length() > 0L) {
@@ -28,6 +30,9 @@ class SessionRecorder(context: Context) {
                     val timestampKey = match.groupValues[3]
                     if (timestampKey.toLongOrNull()?.let { it > 0L } == true) {
                         recordedCandleKeys.add("${marketKey}_${timeframeKey}_${timestampKey}")
+                        val contextKey = "${marketKey}_${timeframeKey}"
+                        val timestamp = timestampKey.toLong()
+                        lastRecordedTimestamp[contextKey] = maxOf(lastRecordedTimestamp[contextKey] ?: 0L, timestamp)
                     }
                 }
             }
@@ -55,8 +60,11 @@ class SessionRecorder(context: Context) {
         // The rightmost candle is still forming. Persist only closed candles.
         detection.candles.dropLast(1).forEach { candle ->
             if (candle.timestamp <= 0L) return@forEach
-            val key = "${market}_${timeframe}_${candle.timestamp}"
-            if (recordedCandleKeys.add(key)) {
+            val contextKey = "${market}_${timeframe}"
+            val key = "${contextKey}_${candle.timestamp}"
+            val lastTimestamp = lastRecordedTimestamp[contextKey] ?: 0L
+            if (candle.timestamp > lastTimestamp && recordedCandleKeys.add(key)) {
+                lastRecordedTimestamp[contextKey] = candle.timestamp
                 append(listOf("CANDLE", dateFormat.format(Date()), market, timeframe, candle.timestamp.toString(),
                     candle.open.toString(), candle.high.toString(), candle.low.toString(), candle.close.toString(),
                     detection.candles.size.toString(), detection.confidence.toString(), "", "", "",
@@ -68,8 +76,8 @@ class SessionRecorder(context: Context) {
     @Synchronized fun logSignal(market: String, timeframe: String, signal: LearningSignal) {
         if (!active) return
         append(listOf("PREVISAO", dateFormat.format(Date()), market, timeframe, "", "", "", "", "",
-            signal.samples.toString(), "", signal.direction, signal.probabilityPercent?.toString() ?: "",
-            signal.patterns, signal.note))
+            signal.samples.toString(), "", signal.visualSetup, signal.probabilityPercent?.toString() ?: "",
+            signal.patterns, if (signal.visualSetup == "AGUARDAR") signal.note else "${signal.note} • indicação visual não validada"))
     }
 
     /** Creates an immutable export copy so capture can continue during sharing. */
