@@ -14,6 +14,7 @@ class SessionRecorder(context: Context) {
     private var active = false
     private val recordedCandleKeys = mutableSetOf<String>()
     private val lastRecordedTimestamp = mutableMapOf<String, Long>()
+    private val lastLoggedSignalTimestamp = mutableMapOf<String, Long>()
     private val recordedCandleFingerprints = linkedSetOf<String>()
     private val statePrefs by lazy { appContext.getSharedPreferences("iq_session_recorder_state", Context.MODE_PRIVATE) }
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
@@ -21,6 +22,7 @@ class SessionRecorder(context: Context) {
     @Synchronized fun startSession(market: String, timeframe: String) {
         recordedCandleKeys.clear()
         lastRecordedTimestamp.clear()
+        lastLoggedSignalTimestamp.clear()
         recordedCandleFingerprints.clear()
         statePrefs.getStringSet("candle_fingerprints", emptySet())?.let { recordedCandleFingerprints.addAll(it) }
         // Rehydrate deduplication keys from previous app sessions. The CSV is append-only,
@@ -91,11 +93,15 @@ class SessionRecorder(context: Context) {
 
     @Synchronized fun logSignal(market: String, timeframe: String, signal: LearningSignal) {
         if (!active) return
-        append(listOf("PREVISAO", dateFormat.format(Date()), market, timeframe, "", "", "", "", "",
+        val contextKey = "${market}_${timeframe}"
+        val candleTimestamp = lastRecordedTimestamp[contextKey] ?: return
+        // One forecast record per closed candle; repeated screen frames are not new samples.
+        if (candleTimestamp <= (lastLoggedSignalTimestamp[contextKey] ?: 0L)) return
+        lastLoggedSignalTimestamp[contextKey] = candleTimestamp
+        append(listOf("PREVISAO", dateFormat.format(Date()), market, timeframe, candleTimestamp.toString(), "", "", "", "",
             signal.samples.toString(), "", signal.visualSetup, signal.probabilityPercent?.toString() ?: "",
-            signal.patterns, if (signal.visualSetup == "AGUARDAR") signal.note else "${signal.note} • indicação visual não validada"))
+            signal.patterns, if (signal.visualSetup == "AGUARDAR") signal.note else "${signal.note} • indicação visual não validada; associado ao candle fechado"))
     }
-
     /** Creates an immutable export copy so capture can continue during sharing. */
     @Synchronized fun exportFile(): File? {
         if (!file.exists() || file.length() == 0L) return null
