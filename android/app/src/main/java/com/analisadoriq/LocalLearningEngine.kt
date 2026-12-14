@@ -19,7 +19,8 @@ data class LearningSignal(
     val samples: Int,
     val fibLevel: String,
     val note: String,
-    val patterns: String = "Nenhum padrão confirmado"
+    val patterns: String = "Nenhum padrão confirmado",
+    val visualSetup: String = "AGUARDAR"
 )
 
 class LocalLearningEngine(context: Context, private val market: String, private val timeframe: String) {
@@ -77,10 +78,20 @@ class LocalLearningEngine(context: Context, private val market: String, private 
             if (history.size > 250) history.removeAt(0)
             save()
             val visualPatterns = CandlestickPatternAnalyzer.detect(history)
+            val bullishScore = visualPatterns.filter { it.direction > 0 }.sumOf { it.strength }
+            val bearishScore = visualPatterns.filter { it.direction < 0 }.sumOf { it.strength }
+            val bullishCount = visualPatterns.count { it.direction > 0 }
+            val bearishCount = visualPatterns.count { it.direction < 0 }
+            val visualSetup = when {
+                bullishCount >= 2 && bullishScore >= 130 && bullishScore >= bearishScore * 1.6 -> "POSSÍVEL COMPRA • VISUAL"
+                bearishCount >= 2 && bearishScore >= 130 && bearishScore >= bullishScore * 1.6 -> "POSSÍVEL VENDA • VISUAL"
+                else -> "AGUARDAR"
+            }
             return LearningSignal(
                 "AGUARDAR", null, samples, nearestFib(history),
-                "Aprendizado e sinais bloqueados: leitura atual usa coordenadas da tela, não cotações reais.",
-                patternSummary(visualPatterns)
+                "Cenário visual experimental; sinais operacionais bloqueados até validar cotações reais.",
+                patternSummary(visualPatterns),
+                visualSetup
             )
         }
 
