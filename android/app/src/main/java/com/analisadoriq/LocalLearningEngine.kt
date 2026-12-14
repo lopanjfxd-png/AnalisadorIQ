@@ -26,6 +26,7 @@ class LocalLearningEngine(context: Context, private val market: String, private 
     private val key = "model_${market}_${timeframe}"
     private val featureCount = 7
     private val weights = DoubleArray(featureCount + 1)
+    private var lastTimestamp = 0L
     private var samples = 0
     private var correct = 0
     private var pendingFeatures: DoubleArray? = null
@@ -36,6 +37,9 @@ class LocalLearningEngine(context: Context, private val market: String, private 
 
     @Synchronized
     fun onClosedCandle(candle: PriceCandle): LearningSignal {
+        if (candle.timestamp <= lastTimestamp) {
+            return LearningSignal("AGUARDAR", null, samples, "—", "Candle já processado; aguardando novo fechamento")
+        }
         require(candle.high >= max(candle.open, candle.close) && candle.low <= min(candle.open, candle.close) && candle.high >= candle.low) {
             "OHLC inválido"
         }
@@ -51,7 +55,9 @@ class LocalLearningEngine(context: Context, private val market: String, private 
         }
 
         history.add(candle)
+        lastTimestamp = candle.timestamp
         if (history.size > 250) history.removeAt(0)
+        save()
         if (history.size < 35) {
             return LearningSignal("AGUARDAR", null, samples, "—", "Coletando candles fechados: ${history.size}/35")
         }
@@ -161,6 +167,12 @@ class LocalLearningEngine(context: Context, private val market: String, private 
         runCatching {
             val json = JSONObject(raw)
             samples = json.optInt("samples")
+            lastTimestamp = json.optLong("lastTimestamp", 0L)
+            val savedHistory = json.optJSONArray("history")
+            if (savedHistory != null) for (i in 0 until savedHistory.length()) {
+                val item = savedHistory.optJSONObject(i) ?: continue
+                history.add(PriceCandle(item.optDouble("o"), item.optDouble("h"), item.optDouble("l"), item.optDouble("c"), item.optLong("t")))
+            }
             correct = json.optInt("correct")
             val array = json.optJSONArray("weights") ?: JSONArray()
             for (i in weights.indices) weights[i] = array.optDouble(i, 0.0)
@@ -170,7 +182,11 @@ class LocalLearningEngine(context: Context, private val market: String, private 
     private fun save() {
         val array = JSONArray()
         weights.forEach { array.put(it) }
+        val savedHistory = JSONArray()
+        history.forEach { savedHistory.put(JSONObject().put("o", it.open).put("h", it.high).put("l", it.low).put("c", it.close).put("t", it.timestamp)) }
         prefs.edit().putString(key, JSONObject()
+            .put("lastTimestamp", lastTimestamp)
+            .put("history", savedHistory)
             .put("samples", samples)
             .put("correct", correct)
             .put("weights", array).toString()).apply()
