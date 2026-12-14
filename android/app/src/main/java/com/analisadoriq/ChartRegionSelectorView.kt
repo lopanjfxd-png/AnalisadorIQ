@@ -36,12 +36,14 @@ class ChartRegionSelectorView(
             canvas.drawRect(l, t, r, b, border)
         }
         canvas.drawText("Marque a área do gráfico", 32f, 72f, text)
-        canvas.drawText("Arraste os cantos • toque X para cancelar", 32f, 122f, text.apply { textSize = 25f })
+        canvas.drawText("Arraste sobre o gráfico para selecionar", 32f, 122f, text.apply { textSize = 25f })
+        canvas.drawText("X", width - 70f, 75f, text.apply { textSize = 48f })
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
+                if (event.x > width - 110f && event.y < 130f) { onCancelled(); return true }
                 startX = event.x; startY = event.y; endX = event.x; endY = event.y
                 selecting = true; invalidate(); return true
             }
