@@ -233,12 +233,19 @@ class FloatingMonitorService : Service() {
             text = "−"
             setOnClickListener { expanded = !expanded; statusView?.visibility = if (expanded) View.VISIBLE else View.GONE }
         }
+        val closeBottom = Button(this).apply {
+            text = "X FECHAR"
+            setTextColor(Color.RED)
+            contentDescription = "Fechar janela flutuante e encerrar captura de tela"
+            setOnClickListener { stopSelf() }
+        }
         rowOne.addView(marketButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         rowOne.addView(tfButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         rowOne.addView(areaButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         rowTwo.addView(recordButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         rowTwo.addView(exportButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         rowTwo.addView(collapse, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        rowTwo.addView(closeBottom, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         controls.addView(rowOne); controls.addView(rowTwo)
         root.addView(header); root.addView(statusView); root.addView(controls)
         val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
