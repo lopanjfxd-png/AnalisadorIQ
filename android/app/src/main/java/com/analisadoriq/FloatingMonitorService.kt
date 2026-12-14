@@ -46,7 +46,7 @@ class FloatingMonitorService : Service() {
     private var panel: View? = null
     private var params: LayoutParams? = null
     private var expanded = false
-    private var compactMode = false
+    private var compactMode = true
     private var market = "OTC"
     private var timeframe = "M1"
     private var frameCount = 0
@@ -192,25 +192,31 @@ class FloatingMonitorService : Service() {
     private fun showOverlay() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 14, 18, 14)
+            setPadding(8, 4, 8, 4)
             setBackgroundColor(Color.rgb(15, 27, 43))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val title = TextView(this).apply { text = "ANALISADOR IQ"; setTextColor(Color.rgb(55, 211, 157)); textSize = 14f; setPadding(0, 0, 8, 8) }
+        val title = TextView(this).apply { text = "ANALISADOR IQ"; setTextColor(Color.rgb(55, 211, 157)); textSize = 12f; setPadding(0, 0, 4, 2) }
         val expandButton = Button(this).apply {
             text = "−"
-            textSize = 14f
+            textSize = 12f
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 32
+            minimumHeight = 32
+            setPadding(2, 0, 2, 0)
             contentDescription = "Expandir ou recolher painel"
         }
-        val closeTop = Button(this).apply { text = "X"; textSize = 12f; setTextColor(Color.RED); contentDescription = "Fechar monitor"; setOnClickListener { stopSelf() } }
+        val closeTop = Button(this).apply { text = "×"; textSize = 16f; minWidth = 0; minimumWidth = 0; minHeight = 32; minimumHeight = 32; setPadding(2, 0, 2, 0); setTextColor(Color.RED); contentDescription = "Fechar monitor"; setOnClickListener { stopSelf() } }
         header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(expandButton, LinearLayout.LayoutParams(42, 42))
-        header.addView(closeTop, LinearLayout.LayoutParams(42, 42))
+        header.addView(expandButton, LinearLayout.LayoutParams(36, 32))
+        header.addView(closeTop, LinearLayout.LayoutParams(36, 32))
         statusView = TextView(this).apply {
             text = "MONITOR PRONTO\nAutorize a captura para começar"
             setTextColor(Color.WHITE)
-            textSize = 12f
-            setPadding(0, 4, 0, 12)
+            textSize = 10f
+            setPadding(0, 2, 0, 4)
+            maxLines = 3
         }
         val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val rowOne = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -242,32 +248,30 @@ class FloatingMonitorService : Service() {
             }
         }
         val exportButton = Button(this).apply { text = "ENVIAR"; setOnClickListener { shareSessionFile() } }
-        val collapse = Button(this).apply {
-            text = "−"
-            contentDescription = "Recolher painel"
-            setOnClickListener { setCompactPanel(true) }
-        }
-        val closeBottom = Button(this).apply {
-            text = "X FECHAR"
-            setTextColor(Color.RED)
-            contentDescription = "Fechar janela flutuante e encerrar captura de tela"
-            setOnClickListener { stopSelf() }
-        }
-        rowOne.addView(marketButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        rowOne.addView(tfButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        rowOne.addView(areaButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        rowTwo.addView(recordButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        rowTwo.addView(exportButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        rowTwo.addView(collapse, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        rowTwo.addView(closeBottom, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        rowOne.addView(marketButton, LinearLayout.LayoutParams(0, 34, 1f))
+        rowOne.addView(tfButton, LinearLayout.LayoutParams(0, 34, 1f))
+        rowOne.addView(areaButton, LinearLayout.LayoutParams(0, 34, 1f))
+        rowTwo.addView(recordButton, LinearLayout.LayoutParams(0, 34, 1f))
+        rowTwo.addView(exportButton, LinearLayout.LayoutParams(0, 34, 1f))
         controls.addView(rowOne); controls.addView(rowTwo)
         root.addView(header); root.addView(statusView); root.addView(controls)
+        statusView?.visibility = View.GONE
+        controls.visibility = View.GONE
+        listOf(marketButton, tfButton, areaButton, recordButton, exportButton).forEach { button ->
+            button.textSize = 10f
+            button.isAllCaps = false
+            button.minWidth = 0
+            button.minimumWidth = 0
+            button.minHeight = 34
+            button.minimumHeight = 34
+            button.setPadding(3, 0, 3, 0)
+        }
         expandButton.setOnClickListener {
             setCompactPanel(!compactMode)
             expandButton.text = if (compactMode) "＋" else "−"
         }
         val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
-        params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, type,
+        params = LayoutParams((280 * resources.displayMetrics.density).toInt(), LayoutParams.WRAP_CONTENT, type,
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT).apply {
                 gravity = Gravity.TOP or Gravity.END
@@ -298,7 +302,7 @@ class FloatingMonitorService : Service() {
         statusView?.visibility = if (compact) View.GONE else View.VISIBLE
         (panel as? LinearLayout)?.let { root ->
             if (root.childCount >= 3) root.getChildAt(2).visibility = if (compact) View.GONE else View.VISIBLE
-            root.setPadding(if (compact) 10 else 18, if (compact) 4 else 14, if (compact) 10 else 18, if (compact) 4 else 14)
+            root.setPadding(8, if (compact) 4 else 8, 8, if (compact) 4 else 8)
             runCatching { windowManager?.updateViewLayout(root, params) }
         }
     }
