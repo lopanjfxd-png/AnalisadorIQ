@@ -46,8 +46,26 @@ class LocalLearningEngine(context: Context, private val market: String, private 
         if (candle.timestamp <= lastTimestamp) {
             return LearningSignal("AGUARDAR", null, samples, "—", "Candle já processado; aguardando novo fechamento")
         }
-        require(candle.high >= max(candle.open, candle.close) && candle.low <= min(candle.open, candle.close) && candle.high >= candle.low) {
-            "OHLC inválido"
+        require(
+            candle.open.isFinite() && candle.high.isFinite() &&
+            candle.low.isFinite() && candle.close.isFinite() &&
+            candle.high >= max(candle.open, candle.close) &&
+            candle.low <= min(candle.open, candle.close) &&
+            candle.high >= candle.low
+        ) { "OHLC inválido" }
+
+        // Screen timestamps are estimated from the phone clock. If the chart is
+        // static, that clock can advance while the visible candle does not.
+        // Reject an identical last OHLC to avoid training the same visual candle
+        // again under a newly estimated timestamp. Favor AGUARDAR over bad data.
+        val previous = history.lastOrNull()
+        if (previous != null &&
+            kotlin.math.abs(previous.open - candle.open) < 0.01 &&
+            kotlin.math.abs(previous.high - candle.high) < 0.01 &&
+            kotlin.math.abs(previous.low - candle.low) < 0.01 &&
+            kotlin.math.abs(previous.close - candle.close) < 0.01
+        ) {
+            return LearningSignal("AGUARDAR", null, samples, "—", "Mesmo candle visual; aguardando mudança real no gráfico")
         }
 
         // The newly closed candle resolves the previous candle's forecast.
