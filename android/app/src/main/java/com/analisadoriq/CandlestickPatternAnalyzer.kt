@@ -105,6 +105,41 @@ object CandlestickPatternAnalyzer {
             if (last5.all { bear(it) } && last5.zipWithNext().all { (x,y) -> y.close < x.close })
                 add("Sequência de baixa", -1, 68, "Cinco candles descendentes")
         }
+
+        // Early continuation-structure scan: impulse followed by a shallow,
+        // countertrend consolidation. This is only a developing setup, not a breakout.
+        if (candles.size >= 12) {
+            val window = candles.takeLast(12)
+            val impulse = window.take(5)
+            val consolidation = window.takeLast(7)
+            val impulseMove = impulse.last().close - impulse.first().open
+            val impulseRange = (impulse.maxOf { it.high } - impulse.minOf { it.low }).coerceAtLeast(1e-9)
+            val consolidationRange = (consolidation.maxOf { it.high } - consolidation.minOf { it.low }).coerceAtLeast(1e-9)
+            val consolidationAverageRange = consolidation.map { range(it) }.average().coerceAtLeast(1e-9)
+            val retracement = if (impulseMove > 0) {
+                (impulse.last().close - consolidation.minOf { it.low }) / impulseMove
+            } else if (impulseMove < 0) {
+                (consolidation.maxOf { it.high } - impulse.last().close) / -impulseMove
+            } else 1.0
+            val contracting = consolidationRange < impulseRange * 0.80 &&
+                consolidationAverageRange < impulse.map { range(it) }.average()
+            val pennant = consolidation.zipWithNext().all { (x, y) -> y.high <= x.high + consolidationAverageRange * 0.15 } &&
+                consolidation.zipWithNext().all { (x, y) -> y.low >= x.low - consolidationAverageRange * 0.15 }
+
+            if (impulseMove > consolidationAverageRange * 3.0 && retracement in 0.0..0.50 && contracting &&
+                consolidation.last().close <= consolidation.first().close) {
+                add(
+                    if (pennant) "Flâmula de alta em formação" else "Bandeira de alta em formação",
+                    1, 58, "Impulso comprador seguido de consolidação rasa; aguardar rompimento confirmado"
+                )
+            } else if (impulseMove < -consolidationAverageRange * 3.0 && retracement in 0.0..0.50 && contracting &&
+                consolidation.last().close >= consolidation.first().close) {
+                add(
+                    if (pennant) "Flâmula de baixa em formação" else "Bandeira de baixa em formação",
+                    -1, 58, "Impulso vendedor seguido de consolidação rasa; aguardar rompimento confirmado"
+                )
+            }
+        }
         return out.values.sortedByDescending { it.strength }
     }
 }
