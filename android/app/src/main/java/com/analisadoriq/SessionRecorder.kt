@@ -16,6 +16,7 @@ class SessionRecorder(context: Context) {
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
 
     @Synchronized fun startSession(market: String, timeframe: String) {
+        recordedCandleKeys.clear()
         active = true
         if (!file.exists() || file.length() == 0L) {
             file.writeText("tipo;data_hora;mercado;periodo;timestamp;open;high;low;close;quantidade;confianca;direcao;probabilidade;padroes;observacao\n")
