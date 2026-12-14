@@ -15,6 +15,10 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
@@ -53,6 +57,8 @@ class FloatingMonitorService : Service() {
     private var learner: LocalLearningEngine? = null
     private var learnerKey = ""
     private var lastFedTimestamp = 0L
+    private var lastStableSignature = ""
+    private var stableFrameCount = 0
     private var selectorView: ChartRegionSelectorView? = null
     private var recording = false
     private lateinit var sessionRecorder: SessionRecorder
@@ -109,7 +115,7 @@ class FloatingMonitorService : Service() {
                         analyzedFrameCount++
                         val detection = ScreenCandleReader.read(bitmap, timeframe, chartCrop())
                         bitmap.recycle()
-                        if (detection.candles.isNotEmpty()) {
+                        if (detection.candles.isNotEmpty() && isStableDetection(detection)) {
                             if (recording) sessionRecorder.logDetection(market, timeframe, detection)
                             val key = "${market}_${timeframe}"
                             if (key != learnerKey) {
@@ -276,26 +282,62 @@ class FloatingMonitorService : Service() {
         runCatching { windowManager?.addView(root, params) }
     }
 
+    private fun isStableDetection(detection: ScreenCandleReader.Detection): Boolean {
+        if (detection.confidence < 75 || detection.candles.size < 3) {
+            lastStableSignature = ""
+            stableFrameCount = 0
+            return false
+        }
+        val signature = detection.candles.dropLast(1).takeLast(3).joinToString("|") { candle ->
+            "${candle.timestamp}:${candle.open.toInt()}:${candle.high.toInt()}:${candle.low.toInt()}:${candle.close.toInt()}"
+        }
+        if (signature == lastStableSignature) stableFrameCount++ else {
+            lastStableSignature = signature
+            stableFrameCount = 1
+        }
+        return stableFrameCount >= 2
+    }
+
     private fun shareSessionFile() {
-        sessionRecorder.stopSession()
-        recording = false
         val file = sessionRecorder.exportFile()
         if (file == null) {
             statusView?.text = "AINDA NÃO HÁ REGISTROS\\nToque em GRAVAR e mantenha a captura ativa."
             return
         }
         runCatching {
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/csv"
-                putExtra(Intent.EXTRA_SUBJECT, "Analisador IQ - relatório de sessão")
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = android.content.ClipData.newUri(contentResolver, "Relatório Analisador IQ", uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, "analisador_iq_sessoes.csv")
+                    put(MediaStore.Downloads.MIME_TYPE, "text/csv")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: error("Não foi possível criar o arquivo em Downloads")
+                try {
+                    contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
+                        ?: error("Não foi possível gravar o CSV")
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    contentResolver.update(uri, values, null, null)
+                    handler.post { statusView?.text = "CSV SALVO EM DOWNLOADS\\nAnexe analisador_iq_sessoes.csv nesta conversa." }
+                    handler.post { Toast.makeText(this, "CSV salvo em Downloads", Toast.LENGTH_LONG).show() }
+                } catch (error: Exception) {
+                    contentResolver.delete(uri, null, null)
+                    throw error
+                }
+            } else {
+                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/csv"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = android.content.ClipData.newUri(contentResolver, "Relatório Analisador IQ", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(Intent.createChooser(send, "Salvar ou enviar CSV").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            startActivity(Intent.createChooser(send, "Enviar arquivo CSV").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure {
-            statusView?.text = "ERRO AO PREPARAR ARQUIVO: ${it.message}"
+            statusView?.text = "ERRO AO SALVAR CSV: ${it.message}"
         }
     }
 
