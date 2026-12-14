@@ -10,11 +10,8 @@ from .indicators import analyze_closes
 OTCHARTS_BASE = "https://otcharts.com"
 OTCHARTS_KEY = os.getenv("OTCHARTS_API_KEY", "").strip()
 ALLOWED_TFS = {60, 300, 600, 900}
-FREE_SYMBOLS = {
-    "EURUSD-OTC", "GBPUSD-OTC", "USDJPY-OTC", "ETHUSD-OTC", "AUDUSD-OTC"
-}
 
-app = FastAPI(title="Analisador IQ API", version="0.2.0")
+app = FastAPI(title="Analisador IQ API", version="0.3.0")
 
 
 class CandleSeries(BaseModel):
@@ -23,24 +20,19 @@ class CandleSeries(BaseModel):
 
 async def otcharts_get(path: str, params: dict[str, Any] | None = None):
     if not OTCHARTS_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail="Fonte de mercado ainda não configurada no servidor."
-        )
+        raise HTTPException(status_code=503, detail="Fonte de mercado ainda não configurada no servidor.")
     headers = {
         "Authorization": f"Bearer {OTCHARTS_KEY}",
         "Accept": "application/json",
-        "User-Agent": "AnalisadorIQ/0.2"
+        "User-Agent": "AnalisadorIQ/0.3"
     }
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
-            response = await client.get(
-                f"{OTCHARTS_BASE}{path}", headers=headers, params=params
-            )
+            response = await client.get(f"{OTCHARTS_BASE}{path}", headers=headers, params=params)
         if response.status_code == 401:
-            raise HTTPException(status_code=502, detail="A chave OTCharts foi recusada.")
+            raise HTTPException(status_code=502, detail="A chave OTCharts foi recusada ou revogada.")
         if response.status_code == 403:
-            raise HTTPException(status_code=403, detail="A chave não tem acesso ao book IQ Option.")
+            raise HTTPException(status_code=403, detail="A chave não tem acesso ao book IQ Option ou ao instrumento solicitado.")
         if response.status_code == 429:
             raise HTTPException(status_code=429, detail="Limite de requisições OTCharts atingido.")
         response.raise_for_status()
@@ -65,41 +57,42 @@ def health():
 
 @app.get("/v1/market/usage")
 async def market_usage():
-    # OTCharts documents /v1/usage as a free, non-quota-consuming request.
+    # This endpoint is documented as not consuming the request allowance.
     return await otcharts_get("/v1/usage")
+
+
+@app.get("/v1/market/venues")
+async def market_venues():
+    return await otcharts_get("/v1/venues")
 
 
 @app.get("/v1/market/symbols")
 async def market_symbols():
-    data = await otcharts_get("/v1/symbols", {"venue": "iq"})
-    symbols = data.get("symbols", [])
-    # The free tier exposes up to five instruments. Do not assume more are available.
-    return {"venue": "iq", "symbols": symbols}
+    # The exact instrument IDs must come from OTCharts; never guess or hardcode them.
+    return await otcharts_get("/v1/symbols", {"venue": "iq"})
 
 
 @app.get("/v1/market/candles")
 async def market_candles(
-    symbol: str = Query(..., min_length=3, max_length=32),
+    symbol: str = Query(..., min_length=3, max_length=40),
     tf: int = Query(60),
     limit: int = Query(100, ge=30, le=300)
 ):
     if tf not in ALLOWED_TFS:
-        raise HTTPException(status_code=422, detail="Timeframe permitido: 60, 300, 600 ou 900 segundos.")
-    if symbol not in FREE_SYMBOLS:
-        raise HTTPException(status_code=422, detail="Ativo fora da lista inicial do plano gratuito.")
+        raise HTTPException(status_code=422, detail="Timeframe permitido: M1, M5, M10 ou M15.")
+    # IQ Option symbol spelling is supplied by /v1/market/symbols.
     data = await otcharts_get("/v1/candles", {
         "venue": "iq", "symbol": symbol, "tf": tf, "limit": limit
     })
     candles = data.get("candles", [])
-    if not candles:
-        raise HTTPException(status_code=404, detail="A OTCharts não retornou candles para este ativo/timeframe.")
     closes = [float(c["close"]) for c in candles if "close" in c]
     analysis = analyze_closes(closes) if len(closes) >= 30 else None
     return {
         "venue": "iq",
-        "symbol": symbol,
+        "symbol": data.get("symbol", symbol),
         "timeframe_seconds": tf,
         "count": len(candles),
+        "gaps": data.get("gaps"),
         "candles": candles,
         "indicators": analysis
     }
