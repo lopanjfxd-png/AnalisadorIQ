@@ -17,6 +17,21 @@ class SessionRecorder(context: Context) {
 
     @Synchronized fun startSession(market: String, timeframe: String) {
         recordedCandleKeys.clear()
+        // Rehydrate deduplication keys from previous app sessions. The CSV is append-only,
+        // so an app restart must not record the same market/timeframe candle again.
+        if (file.exists() && file.length() > 0L) {
+            file.forEachLine { line ->
+                val match = Regex("""^"CANDLE";"[^"]*";"([^"]*)";"([^"]*)";"([^"]*)"""").find(line)
+                if (match != null) {
+                    val marketKey = match.groupValues[1]
+                    val timeframeKey = match.groupValues[2]
+                    val timestampKey = match.groupValues[3]
+                    if (timestampKey.toLongOrNull()?.let { it > 0L } == true) {
+                        recordedCandleKeys.add("${marketKey}_${timeframeKey}_${timestampKey}")
+                    }
+                }
+            }
+        }
         active = true
         if (!file.exists() || file.length() == 0L) {
             file.writeText("tipo;data_hora;mercado;periodo;timestamp;open;high;low;close;quantidade;confianca;direcao;probabilidade;padroes;observacao\n")
@@ -26,7 +41,6 @@ class SessionRecorder(context: Context) {
 
     @Synchronized fun logContextChange(oldMarket: String, oldTimeframe: String, newMarket: String, newTimeframe: String) {
         if (!active) return
-        recordedCandleKeys.clear()
         append(listOf("CONTEXTO_ALTERADO", dateFormat.format(Date()), newMarket, newTimeframe, "", "", "", "", "", "", "", "", "", "",
             "Contexto anterior: $oldMarket/$oldTimeframe; novo contexto: $newMarket/$newTimeframe"))
     }
@@ -40,6 +54,7 @@ class SessionRecorder(context: Context) {
         if (!active || detection.confidence < 75 || detection.candles.size < 2) return
         // The rightmost candle is still forming. Persist only closed candles.
         detection.candles.dropLast(1).forEach { candle ->
+            if (candle.timestamp <= 0L) return@forEach
             val key = "${market}_${timeframe}_${candle.timestamp}"
             if (recordedCandleKeys.add(key)) {
                 append(listOf("CANDLE", dateFormat.format(Date()), market, timeframe, candle.timestamp.toString(),
