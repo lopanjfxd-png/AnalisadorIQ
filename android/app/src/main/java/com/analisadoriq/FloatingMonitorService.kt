@@ -1,0 +1,201 @@
+package com.analisadoriq
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.graphics.Color
+import android.view.View
+import android.view.MotionEvent
+import android.view.Window
+import android.view.WindowManager.LayoutParams
+import android.util.DisplayMetrics
+import android.os.Handler
+import android.os.Looper
+import android.content.pm.ServiceInfo
+
+class FloatingMonitorService : Service() {
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var reader: ImageReader? = null
+    private var windowManager: WindowManager? = null
+    private var panel: View? = null
+    private var params: LayoutParams? = null
+    private var expanded = false
+    private var market = "OTC"
+    private var timeframe = "M1"
+    private var frameCount = 0
+    private val handler = Handler(Looper.getMainLooper())
+    private var statusView: TextView? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        startAsForeground()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        showOverlay()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+        val data = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+                   else @Suppress("DEPRECATION") intent?.getParcelableExtra(EXTRA_DATA)
+        if (data != null && projection == null) beginCapture(resultCode, data)
+        return START_STICKY
+    }
+
+    private fun startAsForeground() {
+        val notification = Notification.Builder(this, CHANNEL)
+            .setContentTitle("Analisador IQ ativo")
+            .setContentText("Janela flutuante de análise • captura autorizada")
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        else startForeground(1, notification)
+    }
+
+    private fun beginCapture(resultCode: Int, data: Intent) {
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projection = manager.getMediaProjection(resultCode, data)
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        reader?.setOnImageAvailableListener({ source ->
+            val image = source.acquireLatestImage()
+            if (image != null) {
+                frameCount++
+                image.close()
+                if (frameCount % 30 == 0) {
+                    handler.post { statusView?.text = "TELA CAPTURADA • $frameCount quadros\nLeitura visual em desenvolvimento" }
+                }
+            }
+        }, HandlerThreadHolder.handler)
+        virtualDisplay = projection?.createVirtualDisplay(
+            "AnalisadorIQCapture", width, height, metrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, handler
+        )
+        projection?.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() { stopSelf() }
+        }, handler)
+        statusView?.text = "CAPTURANDO TELA • $market • $timeframe\nAguardando leitura dos candles"
+    }
+
+    private fun showOverlay() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 14, 18, 14)
+            setBackgroundColor(Color.rgb(15, 27, 43))
+        }
+        val header = TextView(this).apply {
+            text = "ANALISADOR IQ     ⋮"
+            setTextColor(Color.rgb(55, 211, 157))
+            textSize = 14f
+            setPadding(0, 0, 0, 10)
+        }
+        statusView = TextView(this).apply {
+            text = "MONITOR PRONTO\nAutorize a captura para começar"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(0, 4, 0, 12)
+        }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val marketButton = Button(this).apply {
+            text = "OTC"
+            setOnClickListener { market = if (market == "OTC") "REAL" else "OTC"; text = market; refreshStatus() }
+        }
+        val tfButton = Button(this).apply {
+            text = "M1"
+            setOnClickListener {
+                val list = listOf("M1", "M5", "M10", "M15")
+                timeframe = list[(list.indexOf(timeframe) + 1) % list.size]
+                text = timeframe
+                refreshStatus()
+            }
+        }
+        val collapse = Button(this).apply {
+            text = "−"
+            setOnClickListener { expanded = !expanded; statusView?.visibility = if (expanded) View.VISIBLE else View.GONE }
+        }
+        controls.addView(marketButton); controls.addView(tfButton); controls.addView(collapse)
+        root.addView(header); root.addView(statusView); root.addView(controls)
+        val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
+        params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, type,
+            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.TOP or Gravity.END
+                x = 20; y = 180
+            }
+        header.setOnTouchListener(object : View.OnTouchListener {
+            private var startX = 0; private var startY = 0
+            private var touchX = 0f; private var touchY = 0f
+            override fun onTouch(v: View, event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> { startX = params?.x ?: 0; startY = params?.y ?: 0; touchX = event.rawX; touchY = event.rawY; return true }
+                    MotionEvent.ACTION_MOVE -> {
+                        params?.x = startX - (event.rawX - touchX).toInt()
+                        params?.y = startY + (event.rawY - touchY).toInt()
+                        runCatching { windowManager?.updateViewLayout(root, params) }
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+        panel = root
+        runCatching { windowManager?.addView(root, params) }
+    }
+
+    private fun refreshStatus() {
+        statusView?.text = if (projection == null) "MONITOR PRONTO\nAutorize a captura para começar"
+            else "CAPTURANDO TELA • $market • $timeframe\nLeitura visual em desenvolvimento"
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        virtualDisplay?.release()
+        reader?.close()
+        projection?.stop()
+        panel?.let { runCatching { windowManager?.removeView(it) } }
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL, "Analisador IQ", NotificationManager.IMPORTANCE_LOW)
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+    }
+
+    companion object {
+        const val ACTION_STOP = "com.analisadoriq.STOP_MONITOR"
+        const val EXTRA_RESULT_CODE = "projection_result"
+        const val EXTRA_DATA = "projection_data"
+        const val CHANNEL = "analisador_iq_monitor"
+    }
+}
+
+private object HandlerThreadHolder {
+    val thread = android.os.HandlerThread("AnalisadorIQFrames").apply { start() }
+    val handler = Handler(thread.looper)
+}
