@@ -126,12 +126,13 @@ class FloatingMonitorService : Service() {
                             }
                             val signal = latestSignal
                             val status = if (signal != null) {
-                                "GRÁFICO LIDO • ${detection.candles.size} candles\\n${detection.message}\\nPadrões: ${signal.patterns}\\n${signal.direction} • ${signal.probabilityPercent?.let { "$it%" } ?: "sem probabilidade validada"}\\n${signal.note}"
+                                "GRÁFICO LIDO • ${detection.candles.size} candles\n${detection.message}\nPadrões: ${signal.patterns}\n${signal.direction} • ${signal.probabilityPercent?.let { "$it%" } ?: "sem probabilidade validada"}\n${signal.note}"
                             } else {
-                                "GRÁFICO LIDO • ${detection.candles.size} candles\\n${detection.message}\\nAguardando fechamento de novo candle"
-                            }                            handler.post { statusView?.text = status }
+                                "GRÁFICO LIDO • ${detection.candles.size} candles\n${detection.message}\nAguardando fechamento de novo candle"
+                            }
+                            handler.post { statusView?.text = status }
                         } else {
-                            handler.post { statusView?.text = "CAPTURA ATIVA • $market • $timeframe\\n${detection.message}\\nSINAL: AGUARDAR" }
+                            handler.post { statusView?.text = "CAPTURA ATIVA • $market • $timeframe\n${detection.message}\nSINAL: AGUARDAR" }
                         }
                     }
                 } else {
@@ -257,7 +258,7 @@ class FloatingMonitorService : Service() {
         val selector = ChartRegionSelectorView(this, { crop ->
             cropPrefs.edit().putFloat("left", crop[0]).putFloat("top", crop[1]).putFloat("right", crop[2]).putFloat("bottom", crop[3]).apply()
             removeRegionSelector()
-            handler.post { statusView?.text = "ÁREA DO GRÁFICO SALVA\\nCaptura e leitura visual ativadas" }
+            handler.post { statusView?.text = "ÁREA DO GRÁFICO SALVA\nCaptura e leitura visual ativadas" }
         }, { removeRegionSelector() })
         selectorView = selector
         val selectorParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, type,
