@@ -1,6 +1,12 @@
 package com.analisadoriq
 
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.media.projection.MediaProjectionManager
+import android.app.Activity
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -29,9 +35,32 @@ private val Muted = Color(0xFF9AA8BD)
 private val Warning = Color(0xFFFFC46B)
 
 class MainActivity : ComponentActivity() {
+    private val captureRequest = 7401
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { AnalisadorIQApp(ApiClient(applicationContext)) }
+    }
+
+    fun startMonitor() {
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), captureRequest)
+    }
+
+    @Deprecated("Legacy activity result required for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == captureRequest && resultCode == Activity.RESULT_OK && data != null) {
+            val service = Intent(this, FloatingMonitorService::class.java).apply {
+                putExtra(FloatingMonitorService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(FloatingMonitorService.EXTRA_DATA, data)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+        }
     }
 }
 
@@ -58,6 +87,11 @@ fun AnalisadorIQApp(api: ApiClient) {
                 Text("ANALISADOR IQ", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Text("Painel de análise", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Text("Dados de mercado • decisão manual", color = Muted, fontSize = 13.sp)
+                val activity = androidx.compose.ui.platform.LocalContext.current as? MainActivity
+                Button(onClick = { activity?.startMonitor() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("INICIAR JANELA FLUTUANTE")
+                }
+                Text("Primeiro autorize aparecer sobre outros apps; depois permita a captura da tela.", color = Muted, fontSize = 11.sp)
             }
 
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
