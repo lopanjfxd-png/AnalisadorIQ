@@ -5,13 +5,13 @@ import httpx
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .indicators import analyze_closes
+from .indicators import analyze_closes, atr
 
 OTCHARTS_BASE = "https://otcharts.com"
 OTCHARTS_KEY = os.getenv("OTCHARTS_API_KEY", "").strip()
 ALLOWED_TFS = {60, 300, 600, 900}
 
-app = FastAPI(title="Analisador IQ API", version="0.3.0")
+app = FastAPI(title="Analisador IQ API", version="0.4.0")
 
 
 class CandleSeries(BaseModel):
@@ -24,7 +24,7 @@ async def otcharts_get(path: str, params: dict[str, Any] | None = None):
     headers = {
         "Authorization": f"Bearer {OTCHARTS_KEY}",
         "Accept": "application/json",
-        "User-Agent": "AnalisadorIQ/0.3"
+        "User-Agent": "AnalisadorIQ/0.4"
     }
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
@@ -57,7 +57,6 @@ def health():
 
 @app.get("/v1/market/usage")
 async def market_usage():
-    # This endpoint is documented as not consuming the request allowance.
     return await otcharts_get("/v1/usage")
 
 
@@ -68,7 +67,6 @@ async def market_venues():
 
 @app.get("/v1/market/symbols")
 async def market_symbols():
-    # The exact instrument IDs must come from OTCharts; never guess or hardcode them.
     return await otcharts_get("/v1/symbols", {"venue": "iq"})
 
 
@@ -80,21 +78,27 @@ async def market_candles(
 ):
     if tf not in ALLOWED_TFS:
         raise HTTPException(status_code=422, detail="Timeframe permitido: M1, M5, M10 ou M15.")
-    # IQ Option symbol spelling is supplied by /v1/market/symbols.
     data = await otcharts_get("/v1/candles", {
         "venue": "iq", "symbol": symbol, "tf": tf, "limit": limit
     })
     candles = data.get("candles", [])
-    closes = [float(c["close"]) for c in candles if "close" in c]
-    analysis = analyze_closes(closes) if len(closes) >= 30 else None
+    try:
+        closes = [float(c["close"]) for c in candles]
+        analysis = analyze_closes(closes) if len(closes) >= 30 else None
+        volatility = atr(candles, 14)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="A fonte retornou candles inválidos.") from exc
+    gaps = data.get("gaps") or {"runs": 0, "missingBars": 0}
     return {
         "venue": "iq",
         "symbol": data.get("symbol", symbol),
         "timeframe_seconds": tf,
         "count": len(candles),
-        "gaps": data.get("gaps"),
+        "gaps": gaps,
+        "data_quality_warning": bool(gaps.get("runs", 0) or gaps.get("missingBars", 0)),
         "candles": candles,
-        "indicators": analysis
+        "indicators": analysis,
+        "atr_14": volatility
     }
 
 
