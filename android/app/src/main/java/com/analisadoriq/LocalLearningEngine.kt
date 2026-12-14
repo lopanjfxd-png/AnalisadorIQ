@@ -24,7 +24,7 @@ data class LearningSignal(
 class LocalLearningEngine(context: Context, private val market: String, private val timeframe: String) {
     private val prefs = context.getSharedPreferences("iq_learning_models", Context.MODE_PRIVATE)
     private val key = "model_${market}_${timeframe}"
-    private val featureCount = 8
+    private val featureCount = 7
     private val weights = DoubleArray(featureCount + 1)
     private var samples = 0
     private var correct = 0
