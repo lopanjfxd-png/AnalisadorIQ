@@ -139,7 +139,7 @@ class FloatingMonitorService : Service() {
                             val signal = latestSignal
                             if (recording && signal != null) sessionRecorder.logSignal(market, timeframe, signal)
                             val status = if (signal != null) {
-                                "GRÁFICO LIDO • ${detection.candles.size} candles\n${detection.message}\nPadrões: ${signal.patterns}\n${signal.direction} • ${signal.probabilityPercent?.let { "$it%" } ?: "sem probabilidade validada"}\n${signal.note}"
+                                "${signal.visualSetup}\n$market • $timeframe • ${detection.candles.size} candles\nPadrões: ${signal.patterns}\n${signal.note}"
                             } else {
                                 "GRÁFICO LIDO • ${detection.candles.size} candles\n${detection.message}\nAguardando fechamento de novo candle"
                             }
