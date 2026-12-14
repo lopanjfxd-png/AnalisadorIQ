@@ -143,7 +143,16 @@ class FloatingMonitorService : Service() {
                             } else {
                                 "GRÁFICO LIDO • ${detection.candles.size} candles\n${detection.message}\nAguardando fechamento de novo candle"
                             }
-                            handler.post { statusView?.text = status }
+                            handler.post {
+                                statusView?.text = status
+                                statusView?.setTextColor(
+                                    when (signal?.visualSetup) {
+                                        "POSSÍVEL COMPRA • VISUAL" -> Color.rgb(65, 220, 125)
+                                        "POSSÍVEL VENDA • VISUAL" -> Color.rgb(245, 95, 85)
+                                        else -> Color.WHITE
+                                    }
+                                )
+                            }
                         } else {
                             handler.post { statusView?.text = "CAPTURA ATIVA • $market • $timeframe\n${detection.message}\nSINAL: AGUARDAR" }
                         }
