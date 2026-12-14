@@ -114,20 +114,22 @@ class FloatingMonitorService : Service() {
                             }
                             // The rightmost candle is still forming; do not train on it.
                             val closedCandles = detection.candles.dropLast(1)
+                            val hadSavedHistory = learner?.hasHistory() == true
+                            // Bootstrap once; later feed only the newest closed candle because older visible timestamps shift with the chart.
+                            val candidates = if (hadSavedHistory) closedCandles.takeLast(1) else closedCandles
                             var latestSignal: LearningSignal? = null
-                            for (candle in closedCandles) {
-                                if (candle.timestamp > lastFedTimestamp) {
+                            for (candle in candidates) {
+                                if (candle.timestamp > (learner?.lastProcessedTimestamp() ?: 0L)) {
                                     latestSignal = learner?.onClosedCandle(candle)
                                     lastFedTimestamp = candle.timestamp
                                 }
                             }
                             val signal = latestSignal
                             val status = if (signal != null) {
-                                "GRÁFICO LIDO • ${detection.candles.size} candles\\n${detection.message}\\n${signal.direction} • ${signal.probabilityPercent?.let { "$it%" } ?: "sem probabilidade validada"}\\n${signal.note}"
+                                "GRÁFICO LIDO • ${detection.candles.size} candles\\n${detection.message}\\nPadrões: ${signal.patterns}\\n${signal.direction} • ${signal.probabilityPercent?.let { "$it%" } ?: "sem probabilidade validada"}\\n${signal.note}"
                             } else {
                                 "GRÁFICO LIDO • ${detection.candles.size} candles\\n${detection.message}\\nAguardando fechamento de novo candle"
-                            }
-                            handler.post { statusView?.text = status }
+                            }                            handler.post { statusView?.text = status }
                         } else {
                             handler.post { statusView?.text = "CAPTURA ATIVA • $market • $timeframe\\n${detection.message}\\nSINAL: AGUARDAR" }
                         }
