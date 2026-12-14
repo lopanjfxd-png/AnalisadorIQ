@@ -101,20 +101,6 @@ class SessionRecorder(context: Context) {
                         "Resultado observado no candle seguinte; comparação visual de direção, não cotação validada"))
                     pendingVisualSignals.remove(contextKey)
                 }
-                val pending = pendingVisualSignals[contextKey]
-                if (pending != null && candle.timestamp > pending.first) {
-                    val predicted = pending.second
-                    val actualUp = candle.close > candle.open
-                    val result = when (predicted) {
-                        "POSSÍVEL COMPRA • VISUAL" -> if (actualUp) "ACERTO_VISUAL" else "ERRO_VISUAL"
-                        "POSSÍVEL VENDA • VISUAL" -> if (!actualUp) "ACERTO_VISUAL" else "ERRO_VISUAL"
-                        else -> "SEM_SINAL"
-                    }
-                    append(listOf("RESULTADO", dateFormat.format(Date()), market, timeframe, pending.first.toString(),
-                        "", "", "", "", "", "", predicted, "", result,
-                        "Resultado observado no candle seguinte; comparação visual de direção, não cotação validada"))
-                    pendingVisualSignals.remove(contextKey)
-                }
             }
         }
         statePrefs.edit().putStringSet("candle_fingerprints", recordedCandleFingerprints.toSet()).apply()
