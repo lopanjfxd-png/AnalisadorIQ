@@ -1,0 +1,184 @@
+package com.analisadoriq
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Local online learner. One model is persisted for each market/timeframe pair.
+ * It must receive one OHLC candle exactly once, after that candle has closed.
+ */
+data class PriceCandle(val open: Double, val high: Double, val low: Double, val close: Double, val timestamp: Long)
+
+data class LearningSignal(
+    val direction: String,
+    val probabilityPercent: Int?,
+    val samples: Int,
+    val fibLevel: String,
+    val note: String
+)
+
+class LocalLearningEngine(context: Context, private val market: String, private val timeframe: String) {
+    private val prefs = context.getSharedPreferences("iq_learning_models", Context.MODE_PRIVATE)
+    private val key = "model_${market}_${timeframe}"
+    private val featureCount = 8
+    private val weights = DoubleArray(featureCount + 1)
+    private var samples = 0
+    private var correct = 0
+    private var pendingFeatures: DoubleArray? = null
+    private var pendingProbability = 0.5
+    private val history = mutableListOf<PriceCandle>()
+
+    init { load() }
+
+    @Synchronized
+    fun onClosedCandle(candle: PriceCandle): LearningSignal {
+        require(candle.high >= max(candle.open, candle.close) && candle.low <= min(candle.open, candle.close) && candle.high >= candle.low) {
+            "OHLC inválido"
+        }
+
+        // The newly closed candle resolves the previous candle's forecast.
+        pendingFeatures?.let { features ->
+            val actualUp = if (candle.close > candle.open) 1.0 else 0.0
+            val predictedUp = sigmoid(dot(weights, features))
+            if ((predictedUp >= 0.5) == (actualUp >= 0.5)) correct++
+            train(features, actualUp)
+            samples++
+            pendingFeatures = null
+        }
+
+        history.add(candle)
+        if (history.size > 250) history.removeAt(0)
+        if (history.size < 35) {
+            return LearningSignal("AGUARDAR", null, samples, "—", "Coletando candles fechados: ${history.size}/35")
+        }
+
+        val featureSet = features(history)
+        val pUp = sigmoid(dot(weights, featureSet))
+        pendingFeatures = featureSet
+        pendingProbability = pUp
+
+        // Do not present an unvalidated model as an 80% probability.
+        if (samples < MIN_TRAINING_SAMPLES) {
+            return LearningSignal("AGUARDAR", null, samples, nearestFib(history), "Aprendizado inicial: ${samples}/$MIN_TRAINING_SAMPLES resultados")
+        }
+
+        val reliability = if (samples > 0) correct.toDouble() / samples else 0.0
+        val confidence = max(pUp, 1.0 - pUp)
+        if (confidence < 0.80 || reliability < 0.55) {
+            return LearningSignal("AGUARDAR", (confidence * 100).toInt(), samples, nearestFib(history), "Confiança ou desempenho histórico insuficiente")
+        }
+        val direction = if (pUp >= 0.5) "CALL" else "PUT"
+        val estimated = (confidence * 100).toInt()
+        return LearningSignal(direction, estimated, samples, nearestFib(history), "Estimativa do modelo; desempenho histórico ${(reliability * 100).toInt()}%")
+    }
+
+    private fun features(c: List<PriceCandle>): DoubleArray {
+        val closes = c.map { it.close }
+        val ema12 = ema(closes, 12)
+        val ema26 = ema(closes, 26)
+        val macd = ema12.last() - ema26.last()
+        val macdSignal = ema((0 until closes.size).map { ema(closes, 12)[it] - ema(closes, 26)[it] }, 9).last()
+        val rsi = rsi(closes, 14)
+        val atr = atr(c, 14).coerceAtLeast(1e-9)
+        val last = c.last()
+        val swing = c.takeLast(50)
+        val high = swing.maxOf { it.high }
+        val low = swing.minOf { it.low }
+        val range = (high - low).coerceAtLeast(1e-9)
+        val fibs = doubleArrayOf(0.236, 0.382, 0.5, 0.618, 0.786)
+        val nearestDistance = fibs.minOf { ratio ->
+            val level = high - range * ratio
+            kotlin.math.abs(last.close - level) / atr
+        }
+        val body = (last.close - last.open) / atr
+        val trend = (ema12.last() - ema26.last()) / atr
+        val volatility = atr / last.close.coerceAtLeast(1e-9)
+        return doubleArrayOf(
+            1.0,
+            ((rsi - 50.0) / 50.0).coerceIn(-1.0, 1.0),
+            trend.coerceIn(-3.0, 3.0) / 3.0,
+            (macd / atr).coerceIn(-3.0, 3.0) / 3.0,
+            ((macd - macdSignal) / atr).coerceIn(-3.0, 3.0) / 3.0,
+            body.coerceIn(-3.0, 3.0) / 3.0,
+            (nearestDistance / 3.0).coerceIn(0.0, 1.0),
+            (volatility * 1000.0).coerceIn(0.0, 1.0)
+        )
+    }
+
+    private fun train(x: DoubleArray, y: Double) {
+        val prediction = sigmoid(dot(weights, x))
+        val error = y - prediction
+        for (i in weights.indices) weights[i] += LEARNING_RATE * error * x[i] - L2 * weights[i]
+        save()
+    }
+
+    private fun nearestFib(c: List<PriceCandle>): String {
+        val swing = c.takeLast(50)
+        val high = swing.maxOf { it.high }
+        val low = swing.minOf { it.low }
+        val range = high - low
+        if (range <= 0.0) return "—"
+        val close = c.last().close
+        val levels = listOf(0.236, 0.382, 0.5, 0.618, 0.786)
+        val nearest = levels.minBy { kotlin.math.abs(close - (high - range * it)) }
+        return "Fibo ${(nearest * 100).toInt()}%"
+    }
+
+    private fun ema(values: List<Double>, period: Int): List<Double> {
+        val alpha = 2.0 / (period + 1)
+        val out = ArrayList<Double>(values.size)
+        values.forEachIndexed { index, value ->
+            out.add(if (index == 0) value else alpha * value + (1 - alpha) * out[index - 1])
+        }
+        return out
+    }
+
+    private fun rsi(values: List<Double>, period: Int): Double {
+        val changes = values.zipWithNext { a, b -> b - a }
+        val tail = changes.takeLast(period)
+        val gains = tail.sumOf { max(it, 0.0) } / period
+        val losses = tail.sumOf { max(-it, 0.0) } / period
+        if (losses == 0.0) return 100.0
+        return 100.0 - 100.0 / (1.0 + gains / losses)
+    }
+
+    private fun atr(c: List<PriceCandle>, period: Int): Double {
+        val ranges = c.takeLast(period + 1).zipWithNext { prev, cur ->
+            max(cur.high - cur.low, max(kotlin.math.abs(cur.high - prev.close), kotlin.math.abs(cur.low - prev.close)))
+        }
+        return ranges.average().takeIf { it.isFinite() } ?: 0.0
+    }
+
+    private fun dot(a: DoubleArray, b: DoubleArray): Double = a.indices.sumOf { a[it] * b[it] }
+    private fun sigmoid(x: Double): Double = 1.0 / (1.0 + exp(-x.coerceIn(-20.0, 20.0)))
+
+    private fun load() {
+        val raw = prefs.getString(key, null) ?: return
+        runCatching {
+            val json = JSONObject(raw)
+            samples = json.optInt("samples")
+            correct = json.optInt("correct")
+            val array = json.optJSONArray("weights") ?: JSONArray()
+            for (i in weights.indices) weights[i] = array.optDouble(i, 0.0)
+        }
+    }
+
+    private fun save() {
+        val array = JSONArray()
+        weights.forEach { array.put(it) }
+        prefs.edit().putString(key, JSONObject()
+            .put("samples", samples)
+            .put("correct", correct)
+            .put("weights", array).toString()).apply()
+    }
+
+    companion object {
+        private const val MIN_TRAINING_SAMPLES = 150
+        private const val LEARNING_RATE = 0.08
+        private const val L2 = 0.001
+    }
+}
