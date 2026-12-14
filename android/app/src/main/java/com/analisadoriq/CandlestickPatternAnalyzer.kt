@@ -27,16 +27,16 @@ object CandlestickPatternAnalyzer {
         val b = candles.getOrNull(candles.lastIndex - 1)
         val c = candles.getOrNull(candles.lastIndex - 2)
         val r = range(a)
-        val body = body(a)
+        val bodySize = body(a)
         val up = upper(a)
         val down = lower(a)
         val upTrend = candles.takeLast(5).let { it.size >= 4 && it.last().close > it.first().close }
         val downTrend = candles.takeLast(5).let { it.size >= 4 && it.last().close < it.first().close }
 
         if (small(a)) add("Doji", 0, 55, "Indecisão entre compradores e vendedores")
-        if (body / r <= 0.30 && down >= body * 2.0 && up <= body * 0.8 && downTrend)
+        if (bodySize / r <= 0.30 && down >= body * 2.0 && up <= body * 0.8 && downTrend)
             add("Martelo", 1, 75, "Rejeição de preços baixos após queda")
-        if (body / r <= 0.30 && up >= body * 2.0 && down <= body * 0.8 && upTrend)
+        if (bodySize / r <= 0.30 && up >= body * 2.0 && down <= body * 0.8 && upTrend)
             add("Enforcado", -1, 65, "Possível reversão após alta; exige confirmação")
         if (body / r <= 0.30 && up >= body * 2.0 && down <= body * 0.8 && downTrend)
             add("Martelo invertido", 1, 65, "Possível reversão de alta; exige confirmação")
