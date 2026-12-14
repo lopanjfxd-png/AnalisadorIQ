@@ -301,8 +301,8 @@ class FloatingMonitorService : Service() {
         params = LayoutParams((280 * resources.displayMetrics.density).toInt(), LayoutParams.WRAP_CONTENT, type,
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT).apply {
-                gravity = Gravity.TOP or Gravity.END
-                x = 20; y = 180
+                gravity = Gravity.TOP or Gravity.START
+                x = (70 * resources.displayMetrics.density).toInt(); y = (24 * resources.displayMetrics.density).toInt()
             }
         title.setOnTouchListener(object : View.OnTouchListener {
             private var startX = 0; private var startY = 0
