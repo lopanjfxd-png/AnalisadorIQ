@@ -115,7 +115,7 @@ object ScreenCandleReader {
         // Stable candle timestamps aligned to the selected timeframe.
         val currentBucket = now / interval * interval
         val withTimes = parsed.takeLast(120).mapIndexed { index, candle ->
-            candle.copy(timestamp = currentBucket - (parsed.takeLast(120).size - index) * interval)
+            candle.copy(timestamp = currentBucket - (parsed.takeLast(120).size - 1 - index) * interval)
         }
         val quality = (withTimes.size * 100 / 80).coerceIn(35, 95)
         return Detection(withTimes, quality, "Leitura visual: ${withTimes.size} candles • qualidade estimada $quality%")
