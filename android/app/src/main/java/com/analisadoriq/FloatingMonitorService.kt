@@ -21,6 +21,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.media.Image
 import android.view.View
 import android.view.MotionEvent
 import android.view.Window
@@ -47,6 +49,9 @@ class FloatingMonitorService : Service() {
     private val analysisIntervalMs = 1_000L // 1 quadro analisado por segundo
     private val handler = Handler(Looper.getMainLooper())
     private var statusView: TextView? = null
+    private var learner: LocalLearningEngine? = null
+    private var learnerKey = ""
+    private var lastFedTimestamp = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -88,13 +93,44 @@ class FloatingMonitorService : Service() {
             val image = source.acquireLatestImage()
             if (image != null) {
                 frameCount++
-                val now = SystemClock.elapsedRealtime()
-                val shouldAnalyze = now - lastAnalysisAt >= analysisIntervalMs
-                image.close()
-                if (shouldAnalyze) {
-                    lastAnalysisAt = now
-                    analyzedFrameCount++
-                    handler.post { statusView?.text = "CAPTURA REDUZIDA • $analyzedFrameCount análises\nSINAL: AGUARDAR • probabilidade não validada" }
+                val elapsed = SystemClock.elapsedRealtime()
+                if (elapsed - lastAnalysisAt >= analysisIntervalMs) {
+                    lastAnalysisAt = elapsed
+                    val bitmap = imageToBitmap(image)
+                    image.close()
+                    if (bitmap != null) {
+                        analyzedFrameCount++
+                        val detection = ScreenCandleReader.read(bitmap, timeframe)
+                        bitmap.recycle()
+                        if (detection.candles.isNotEmpty()) {
+                            val key = "${market}_${timeframe}"
+                            if (key != learnerKey) {
+                                learnerKey = key
+                                learner = LocalLearningEngine(this, market, timeframe)
+                                lastFedTimestamp = 0L
+                            }
+                            // The rightmost candle is still forming; do not train on it.
+                            val closedCandles = detection.candles.dropLast(1)
+                            var latestSignal: LearningSignal? = null
+                            for (candle in closedCandles) {
+                                if (candle.timestamp > lastFedTimestamp) {
+                                    latestSignal = learner?.onClosedCandle(candle)
+                                    lastFedTimestamp = candle.timestamp
+                                }
+                            }
+                            val signal = latestSignal
+                            val status = if (signal != null) {
+                                "GRÁFICO LIDO • ${detection.candles.size} candles\\n${detection.message}\\n${signal.direction} • ${signal.probabilityPercent?.let { "$it%" } ?: "sem probabilidade validada"}\\n${signal.note}"
+                            } else {
+                                "GRÁFICO LIDO • ${detection.candles.size} candles\\n${detection.message}\\nAguardando fechamento de novo candle"
+                            }
+                            handler.post { statusView?.text = status }
+                        } else {
+                            handler.post { statusView?.text = "CAPTURA ATIVA • $market • $timeframe\\n${detection.message}\\nSINAL: AGUARDAR" }
+                        }
+                    }
+                } else {
+                    image.close()
                 }
             }
         }, HandlerThreadHolder.handler)
@@ -107,6 +143,32 @@ class FloatingMonitorService : Service() {
         )
         statusView?.text = "CAPTURANDO TELA • $market • $timeframe\nAguardando leitura dos candles"
     }
+
+    private fun imageToBitmap(image: Image): Bitmap? = runCatching {
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val width = image.width
+        val height = image.height
+        val rowStride = plane.rowStride
+        val pixelStride = plane.pixelStride
+        val bytes = ByteArray(buffer.remaining())
+        buffer.get(bytes)
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) {
+            val row = y * rowStride
+            for (x in 0 until width) {
+                val offset = row + x * pixelStride
+                if (offset + 3 < bytes.size) {
+                    val r = bytes[offset].toInt() and 0xff
+                    val g = bytes[offset + 1].toInt() and 0xff
+                    val b = bytes[offset + 2].toInt() and 0xff
+                    val a = bytes[offset + 3].toInt() and 0xff
+                    pixels[y * width + x] = Color.argb(a, r, g, b)
+                }
+            }
+        }
+        Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+    }.getOrNull()
 
     private fun showOverlay() {
         val root = LinearLayout(this).apply {
