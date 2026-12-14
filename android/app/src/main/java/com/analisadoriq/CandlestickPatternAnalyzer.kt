@@ -1,0 +1,94 @@
+package com.analisadoriq
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+data class CandlePattern(val name: String, val direction: Int, val strength: Int, val description: String)
+
+object CandlestickPatternAnalyzer {
+    private fun body(c: PriceCandle) = abs(c.close - c.open)
+    private fun range(c: PriceCandle) = (c.high - c.low).coerceAtLeast(1e-9)
+    private fun upper(c: PriceCandle) = c.high - max(c.open, c.close)
+    private fun lower(c: PriceCandle) = min(c.open, c.close) - c.low
+    private fun bull(c: PriceCandle) = c.close > c.open
+    private fun bear(c: PriceCandle) = c.close < c.open
+    private fun small(c: PriceCandle) = body(c) / range(c) <= 0.12
+    private fun longBody(c: PriceCandle) = body(c) / range(c) >= 0.65
+    private fun near(a: Double, b: Double, tolerance: Double) = abs(a - b) <= tolerance
+
+    fun detect(candles: List<PriceCandle>): List<CandlePattern> {
+        if (candles.isEmpty()) return emptyList()
+        val out = linkedMapOf<String, CandlePattern>()
+        fun add(name: String, dir: Int, strength: Int, description: String) {
+            out[name] = CandlePattern(name, dir, strength, description)
+        }
+        val a = candles.last()
+        val b = candles.getOrNull(candles.lastIndex - 1)
+        val c = candles.getOrNull(candles.lastIndex - 2)
+        val r = range(a)
+        val body = body(a)
+        val up = upper(a)
+        val down = lower(a)
+        val upTrend = candles.takeLast(5).let { it.size >= 4 && it.last().close > it.first().close }
+        val downTrend = candles.takeLast(5).let { it.size >= 4 && it.last().close < it.first().close }
+
+        if (small(a)) add("Doji", 0, 55, "Indecisão entre compradores e vendedores")
+        if (body / r <= 0.30 && down >= body * 2.0 && up <= body * 0.8 && downTrend)
+            add("Martelo", 1, 75, "Rejeição de preços baixos após queda")
+        if (body / r <= 0.30 && up >= body * 2.0 && down <= body * 0.8 && upTrend)
+            add("Enforcado", -1, 65, "Possível reversão após alta; exige confirmação")
+        if (body / r <= 0.30 && up >= body * 2.0 && down <= body * 0.8 && downTrend)
+            add("Martelo invertido", 1, 65, "Possível reversão de alta; exige confirmação")
+        if (body / r <= 0.30 && down >= body * 2.0 && up <= body * 0.8 && upTrend)
+            add("Estrela cadente", -1, 75, "Rejeição de preços altos após alta")
+        if (longBody(a) && up / r < 0.08 && down / r < 0.08)
+            add("Marubozu " + (if (bull(a)) "de alta" else "de baixa"), if (bull(a)) 1 else -1, 80, "Domínio forte de um lado no candle")
+        if (body / r < 0.35 && up / r > 0.25 && down / r > 0.25)
+            add("Spinning Top", 0, 45, "Indecisão; direção depende do contexto")
+
+        if (b != null) {
+            if (bear(b) && bull(a) && a.open <= b.close && a.close >= b.open)
+                add("Engolfo de alta", 1, 85, "Corpo comprador envolve o corpo anterior")
+            if (bull(b) && bear(a) && a.open >= b.close && a.close <= b.open)
+                add("Engolfo de baixa", -1, 85, "Corpo vendedor envolve o corpo anterior")
+            if (bear(b) && bull(a) && a.open < b.close && a.close > (b.open + b.close) / 2.0 && a.close < b.open)
+                add("Piercing Line", 1, 70, "Fechamento comprador recupera mais da metade do candle anterior")
+            if (bull(b) && bear(a) && a.open > b.close && a.close < (b.open + b.close) / 2.0 && a.close > b.open)
+                add("Dark Cloud Cover", -1, 70, "Fechamento vendedor perde mais da metade do candle anterior")
+            if (small(a) && longBody(b) && body(b) > body(a) * 2)
+                add("Harami", if (bull(b)) -1 else 1, 55, "Candle pequeno dentro do corpo anterior; possível perda de força")
+            if (near(a.low, b.low, max(r, range(b)) * 0.08))
+                add("Tweezer Bottom", 1, 65, "Fundos semelhantes sugerem suporte")
+            if (near(a.high, b.high, max(r, range(b)) * 0.08))
+                add("Tweezer Top", -1, 65, "Topos semelhantes sugerem resistência")
+            if (longBody(a) && longBody(b) && bull(a) == bull(b))
+                add("Dois candles de força", if (bull(a)) 1 else -1, 60, "Continuação de pressão na mesma direção")
+            if (small(b) && longBody(a))
+                add("Breakaway doji", if (bull(a)) 1 else -1, 50, "Expansão após indecisão")
+        }
+        if (b != null && c != null) {
+            val midB = (b.open + b.close) / 2.0
+            if (bear(c) && longBody(c) && small(b) && bull(a) && a.close > midB)
+                add("Estrela da manhã", 1, 88, "Padrão de três candles com possível reversão de alta")
+            if (bull(c) && longBody(c) && small(b) && bear(a) && a.close < midB)
+                add("Estrela da noite", -1, 88, "Padrão de três candles com possível reversão de baixa")
+            if (bull(c) && bear(b) && bull(a) && a.close > c.close && a.open > b.close)
+                add("Bebê abandonado de alta (aproximação)", 1, 60, "Sequência de reversão; gaps não são confirmados nesta leitura")
+            if (bear(c) && bull(b) && bear(a) && a.close < c.close && a.open < b.close)
+                add("Bebê abandonado de baixa (aproximação)", -1, 60, "Sequência de reversão; gaps não são confirmados nesta leitura")
+            if (bull(c) && bull(b) && bull(a) && b.close > c.close && a.close > b.close)
+                add("Três soldados brancos", 1, 82, "Três fechamentos ascendentes")
+            if (bear(c) && bear(b) && bear(a) && b.close < c.close && a.close < b.close)
+                add("Três corvos negros", -1, 82, "Três fechamentos descendentes")
+        }
+        if (candles.size >= 5) {
+            val last5 = candles.takeLast(5)
+            if (last5.all { bull(it) } && last5.zipWithNext().all { (x,y) -> y.close > x.close })
+                add("Sequência de alta", 1, 68, "Cinco candles ascendentes")
+            if (last5.all { bear(it) } && last5.zipWithNext().all { (x,y) -> y.close < x.close })
+                add("Sequência de baixa", -1, 68, "Cinco candles descendentes")
+        }
+        return out.values.sortedByDescending { it.strength }
+    }
+}
