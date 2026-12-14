@@ -358,24 +358,41 @@ class FloatingMonitorService : Service() {
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, "analisador_iq_sessoes.csv")
-                    put(MediaStore.Downloads.MIME_TYPE, "text/csv")
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    put(MediaStore.Downloads.IS_PENDING, 1)
+                val folderPath = "${Environment.DIRECTORY_DOWNLOADS}/AnalisadorIQ/"
+                val displayName = "analisador_iq_sessoes.csv"
+                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?"
+                val existingUri = contentResolver.query(
+                    collection, arrayOf(MediaStore.MediaColumns._ID), selection,
+                    arrayOf(displayName, folderPath), null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) android.content.ContentUris.withAppendedId(collection, cursor.getLong(0)) else null
                 }
-                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: error("Não foi possível criar o arquivo em Downloads")
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, folderPath)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = existingUri ?: contentResolver.insert(collection, values)
+                    ?: error("Não foi possível criar Downloads/AnalisadorIQ")
                 try {
-                    contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
-                        ?: error("Não foi possível gravar o CSV")
-                    values.clear()
-                    values.put(MediaStore.Downloads.IS_PENDING, 0)
-                    contentResolver.update(uri, values, null, null)
-                    handler.post { statusView?.text = "CSV SALVO EM DOWNLOADS\\nAnexe analisador_iq_sessoes.csv nesta conversa." }
-                    handler.post { Toast.makeText(this, "CSV salvo em Downloads", Toast.LENGTH_LONG).show() }
+                    if (existingUri != null) contentResolver.update(uri, values, null, null)
+                    contentResolver.openOutputStream(uri, "wt")?.use { output ->
+                        file.inputStream().use { input -> input.copyTo(output) }
+                    } ?: error("Não foi possível gravar o CSV")
+                    val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                    contentResolver.update(uri, ready, null, null)
+                    handler.post {
+                        statusView?.text = "CSV SALVO\\nDownloads/AnalisadorIQ/\\nAnexe analisador_iq_sessoes.csv nesta conversa."
+                        Toast.makeText(this, "CSV salvo em Downloads/AnalisadorIQ", Toast.LENGTH_LONG).show()
+                    }
                 } catch (error: Exception) {
-                    contentResolver.delete(uri, null, null)
+                    if (existingUri == null) contentResolver.delete(uri, null, null)
+                    else {
+                        val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                        contentResolver.update(uri, ready, null, null)
+                    }
                     throw error
                 }
             } else {
@@ -389,7 +406,7 @@ class FloatingMonitorService : Service() {
                 startActivity(Intent.createChooser(send, "Salvar ou enviar CSV").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }.onFailure {
-            statusView?.text = "ERRO AO SALVAR CSV: ${it.message}"
+            handler.post { statusView?.text = "ERRO AO SALVAR CSV: ${it.message}" }
         }
     }
 
