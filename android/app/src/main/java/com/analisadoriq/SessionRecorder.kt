@@ -15,6 +15,7 @@ class SessionRecorder(context: Context) {
     private val recordedCandleKeys = mutableSetOf<String>()
     private val lastRecordedTimestamp = mutableMapOf<String, Long>()
     private val lastLoggedSignalTimestamp = mutableMapOf<String, Long>()
+    private val pendingVisualSignals = mutableMapOf<String, Pair<Long, String>>()
     private val recordedCandleFingerprints = linkedSetOf<String>()
     private val statePrefs by lazy { appContext.getSharedPreferences("iq_session_recorder_state", Context.MODE_PRIVATE) }
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
@@ -86,6 +87,34 @@ class SessionRecorder(context: Context) {
                     candle.open.toString(), candle.high.toString(), candle.low.toString(), candle.close.toString(),
                     detection.candles.size.toString(), detection.confidence.toString(), "", "", "",
                     "Candle fechado; coordenadas relativas da tela; deduplicado por sequência OHLC"))
+                val pending = pendingVisualSignals[contextKey]
+                if (pending != null && candle.timestamp > pending.first) {
+                    val predicted = pending.second
+                    val actualUp = candle.close > candle.open
+                    val result = when (predicted) {
+                        "POSSÍVEL COMPRA • VISUAL" -> if (actualUp) "ACERTO_VISUAL" else "ERRO_VISUAL"
+                        "POSSÍVEL VENDA • VISUAL" -> if (!actualUp) "ACERTO_VISUAL" else "ERRO_VISUAL"
+                        else -> "SEM_SINAL"
+                    }
+                    append(listOf("RESULTADO", dateFormat.format(Date()), market, timeframe, pending.first.toString(),
+                        "", "", "", "", "", "", predicted, "", result,
+                        "Resultado observado no candle seguinte; comparação visual de direção, não cotação validada"))
+                    pendingVisualSignals.remove(contextKey)
+                }
+                val pending = pendingVisualSignals[contextKey]
+                if (pending != null && candle.timestamp > pending.first) {
+                    val predicted = pending.second
+                    val actualUp = candle.close > candle.open
+                    val result = when (predicted) {
+                        "POSSÍVEL COMPRA • VISUAL" -> if (actualUp) "ACERTO_VISUAL" else "ERRO_VISUAL"
+                        "POSSÍVEL VENDA • VISUAL" -> if (!actualUp) "ACERTO_VISUAL" else "ERRO_VISUAL"
+                        else -> "SEM_SINAL"
+                    }
+                    append(listOf("RESULTADO", dateFormat.format(Date()), market, timeframe, pending.first.toString(),
+                        "", "", "", "", "", "", predicted, "", result,
+                        "Resultado observado no candle seguinte; comparação visual de direção, não cotação validada"))
+                    pendingVisualSignals.remove(contextKey)
+                }
             }
         }
         statePrefs.edit().putStringSet("candle_fingerprints", recordedCandleFingerprints.toSet()).apply()
@@ -101,6 +130,9 @@ class SessionRecorder(context: Context) {
         append(listOf("PREVISAO", dateFormat.format(Date()), market, timeframe, candleTimestamp.toString(), "", "", "", "",
             signal.samples.toString(), "", signal.visualSetup, signal.probabilityPercent?.toString() ?: "",
             signal.patterns, if (signal.visualSetup == "AGUARDAR") signal.note else "${signal.note} • indicação visual não validada; associado ao candle fechado"))
+        if (signal.visualSetup == "POSSÍVEL COMPRA • VISUAL" || signal.visualSetup == "POSSÍVEL VENDA • VISUAL") {
+            pendingVisualSignals[contextKey] = candleTimestamp to signal.visualSetup
+        }
     }
     /** Creates an immutable export copy so capture can continue during sharing. */
     @Synchronized fun exportFile(): File? {
