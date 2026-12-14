@@ -137,7 +137,7 @@ class FloatingMonitorService : Service() {
                                 }
                             }
                             val signal = latestSignal
-                            if (recording && signal != null) sessionRecorder.logSignal(market, timeframe, signal)
+                            if (recording && signal != null && !signal.note.contains("Mesmo candle visual")) sessionRecorder.logSignal(market, timeframe, signal)
                             val status = if (signal != null) {
                                 "${signal.visualSetup}\n$market • $timeframe • ${detection.candles.size} candles\nPadrões: ${signal.patterns}\n${signal.note}"
                             } else {
@@ -327,7 +327,7 @@ class FloatingMonitorService : Service() {
             return false
         }
         val signature = detection.candles.dropLast(1).takeLast(3).joinToString("|") { candle ->
-            "${candle.timestamp}:${candle.open.toInt()}:${candle.high.toInt()}:${candle.low.toInt()}:${candle.close.toInt()}"
+            "${candle.open.toInt()}:${candle.high.toInt()}:${candle.low.toInt()}:${candle.close.toInt()}"
         }
         if (signature == lastStableSignature) stableFrameCount++ else {
             lastStableSignature = signature
