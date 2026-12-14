@@ -74,8 +74,10 @@ object CandlestickPatternAnalyzer {
                 add("Dark Cloud Cover", -1, 70, "Fechamento vendedor perde mais da metade do candle anterior")
             val currentBodyInsidePrevious = max(a.open, a.close) <= max(b.open, b.close) &&
                 min(a.open, a.close) >= min(b.open, b.close)
-            if (small(a) && longBody(b) && body(b) > body(a) * 2 && currentBodyInsidePrevious)
-                add("Harami", if (bull(b)) -1 else 1, 55, "Corpo do candle atual contido no corpo anterior; possível perda de força")
+            if (small(a) && longBody(b) && body(b) > body(a) * 2 &&
+                currentBodyInsidePrevious && (upTrend || downTrend))
+                add("Harami", if (downTrend) 1 else -1, 55,
+                    "Corpo atual contido no anterior após tendência; possível perda de força, exige confirmação")
             val tweezerTolerance = max(r, range(b)) * 0.025
             if (bear(b) && bull(a) && downTrend && near(a.low, b.low, tweezerTolerance))
                 add("Tweezer Bottom", 1, 65, "Fundos muito próximos após queda; possível suporte")
@@ -84,7 +86,7 @@ object CandlestickPatternAnalyzer {
             if (longBody(a) && longBody(b) && bull(a) == bull(b))
                 add("Dois candles de força", if (bull(a)) 1 else -1, 60, "Continuação de pressão na mesma direção")
             if (small(b) && longBody(a))
-                add("Breakaway doji", if (bull(a)) 1 else -1, 50, "Expansão após indecisão")
+                add("Expansão após candle pequeno", if (bull(a)) 1 else -1, 50, "Movimento amplo após candle de corpo pequeno; não é um padrão clássico confirmado")
         }
         if (b != null && c != null) {
             val midB = (b.open + b.close) / 2.0
