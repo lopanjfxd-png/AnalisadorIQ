@@ -44,6 +44,7 @@ class FloatingMonitorService : Service() {
     private var reader: ImageReader? = null
     private var windowManager: WindowManager? = null
     private var panel: View? = null
+    private var chartOverlay: ChartOverlayView? = null
     private var params: LayoutParams? = null
     private var expanded = true
     private var compactMode = false
@@ -64,7 +65,7 @@ class FloatingMonitorService : Service() {
     private var recording = false
     private lateinit var sessionRecorder: SessionRecorder
     private val cropPrefs by lazy { getSharedPreferences("chart_region", Context.MODE_PRIVATE) }
-    private fun chartCrop(): FloatArray = floatArrayOf(cropPrefs.getFloat("left",0.06f),cropPrefs.getFloat("top",0.16f),cropPrefs.getFloat("right",0.94f),cropPrefs.getFloat("bottom",0.86f))
+    private fun chartCrop(): FloatArray = floatArrayOf(cropPrefs.getFloat("left",0.06f), cropPrefs.getFloat("top",0.13f), minOf(cropPrefs.getFloat("right",0.84f), 0.86f), cropPrefs.getFloat("bottom",0.94f))
 
     override fun onCreate() {
         super.onCreate()
@@ -72,6 +73,7 @@ class FloatingMonitorService : Service() {
         startAsForeground()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         sessionRecorder = SessionRecorder(this)
+        showChartOverlay()
         showOverlay()
     }
 
@@ -137,6 +139,8 @@ class FloatingMonitorService : Service() {
                                 }
                             }
                             val signal = latestSignal
+                            val structure = MarketStructureAnalyzer.analyze(closedCandles)
+                            handler.post { chartOverlay?.update(structure, detection.candles, chartCrop()) }
                             if (recording && signal != null && !signal.note.contains("Mesmo candle visual")) sessionRecorder.logSignal(market, timeframe, signal)
                             val status = if (signal != null) {
                                 "${signal.visualSetup}\n$market • $timeframe • ${detection.candles.size} candles\nPadrões: ${signal.patterns}\n${signal.note}"
@@ -197,6 +201,16 @@ class FloatingMonitorService : Service() {
         }
         Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }.getOrNull()
+
+    private fun showChartOverlay() {
+        val type = if (Build.VERSION.SDK_INT >= 26) LayoutParams.TYPE_APPLICATION_OVERLAY else LayoutParams.TYPE_PHONE
+        val view = ChartOverlayView(this)
+        chartOverlay = view
+        val overlayParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, type,
+            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN or LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START }
+        runCatching { windowManager?.addView(view, overlayParams) }.onFailure { chartOverlay = null }
+    }
 
     private fun showOverlay() {
         val dp = resources.displayMetrics.density
@@ -433,6 +447,8 @@ class FloatingMonitorService : Service() {
         if (::sessionRecorder.isInitialized) sessionRecorder.stopSession()
         removeRegionSelector()
         panel?.let { runCatching { windowManager?.removeView(it) } }
+        chartOverlay?.let { runCatching { windowManager?.removeView(it) } }
+        chartOverlay = null
         super.onDestroy()
     }
 
